@@ -40,7 +40,8 @@ class BloodLspTest : HeavyPlatformTestCase() {
         file("ws/workspace.blood")
         file("ws/pkg/package.blood")
         val inWorkspace = file("ws/pkg/main.blood")
-        assertEquals(loose.parent, bloodRoot(project, loose))
+        assertNull(bloodRoot(project, loose))
+        assertNull(bloodRoot(project, file("ws/scratch/main.blood")))
         assertEquals(one.parent.parent, bloodRoot(project, one))
         assertEquals(inWorkspace.parent.parent, bloodRoot(project, inWorkspace))
         val outside = Files.createTempFile("outside", ".blood")
@@ -58,14 +59,17 @@ class BloodLspTest : HeavyPlatformTestCase() {
         assertEquals(executable, installedBlood(home))
     }
 
-    fun testOtherFilesDoNotStartTheServer() {
+    fun testOnlyPackageSourcesStartTheServer() {
         val started = mutableListOf<LspServerDescriptor>()
         val starter = object : LspServerSupportProvider.LspServerStarter {
             override fun ensureServerStarted(descriptor: LspServerDescriptor) { started += descriptor }
         }
-        BloodLspServerSupportProvider().fileOpened(project, file("notes.txt"), starter)
+        val provider = BloodLspServerSupportProvider()
+        file("demo/package.blood")
+        provider.fileOpened(project, file("demo/notes.txt"), starter)
+        provider.fileOpened(project, file("scratch/main.blood"), starter)
         assertEmpty(started)
-        BloodLspServerSupportProvider().fileOpened(project, file("a.blood"), starter)
+        provider.fileOpened(project, file("demo/main.blood"), starter)
         assertEquals(if (findBlood() == null) 0 else 1, started.size)
     }
 

@@ -26,7 +26,7 @@ Completion reads the current buffer, including unsaved edits. It uses simple dec
 - *New > Blood File*
 - Diagnostics, hover and navigation through `blood lsp`, in IDEs that support language servers and when [Blood](https://github.com/anomalyco/blood) is installed
 
-The plugin looks for `blood` on your `PATH`, then in the folders its installers use. It starts the language server only in trusted projects.
+The plugin looks for `blood` on your `PATH`, then in the folders its installers use. In trusted projects, it starts the language server for files under a `package.blood` manifest. Packages in a workspace share a server. Standalone files keep syntax highlighting and local completion without starting a server.
 
 ## Development
 

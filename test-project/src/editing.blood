@@ -38,6 +38,8 @@ pub fn six() -> u64 { double(3) }
 // 7. New file: right-click `src` and choose New > Blood File. It should start with `namespace shop`.
 // 8. Colors: Settings > Editor > Color Scheme > Blood shows a preview, and every color can be changed.
 // 9. In Settings > Plugins > Installed, look for Bloodwing by uniquejava. The language is still called Blood.
+// 10. Copy this file into an empty project without package.blood. Open the copy: syntax colors remain,
+//     and typing `dou` inside six() offers `double` via basic completion. No Blood language server starts.
 
 test "the editing samples are real Blood" {
     assert label(4) == "double is 8"
