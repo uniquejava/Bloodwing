@@ -16,6 +16,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
 
     fun testBindingAndReturnTypes() {
         assertTypeChoices("fn f(local: str) { let x: <caret> = local }")
+        assertTypeChoices("fn f() { let (a, b): <caret> = pair }")
         assertTypeChoices("const LIMIT: <caret> = 3")
         assertTypeChoices("fn f() -> // return type\n <caret>")
         assertTypeChoices("fn f(local: str, x: view <caret>) {}")
@@ -28,6 +29,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
         )
         assertContainsElements(items, "Score", "Student", "buf", "simd")
         assertDoesntContain(items, "type", "Fake", "Hidden", "=", "f")
+        assertFalse("score" in names("fn f(type: u64) { let value = type\nscore = 1\nlet x: <caret> }"))
     }
 
     fun testTypeInsertionPreservesSuffix() {
@@ -44,14 +46,18 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertTypeChoices("fn f() { let xs: Vec<<caret>")
         assertTypeChoices("fn f() -> Map<str, // value\n Vec<<caret>>> {}")
         assertTypeChoices("fn f() { let xs: Map<Option<Vec<str>>, <caret>> = Map.new() }")
+        assertTypeChoices("fn f() -> Map<[u8; 4], <caret>> {}")
+        assertTypeChoices("fn f() -> Map<str\n <caret>> {}")
+        assertTypeChoices("fn f(Vec: u64) { let xs: Vec<<caret>> = [] }")
         assertTypeChoices("fn f() { let x = Result<u64, <caret>>.Ok(7) }")
         assertTypeChoices("fn f() { \"\${show(Option<<caret>>.None)}\" }")
     }
 
     fun testComparisonsAndValuesKeepExpressions() {
-        val header = student + "fn label() -> str {}\nfn f(local: u64, Vec: u64) { "
+        val header = student + "struct Row { Map: u64 }\nfn label() -> str {}\nfn f(local: u64, Vec: u64, row: Row) { "
         for (value in listOf(
             "let x = <caret>", "if local < <caret>", "if Vec < <caret>", "pick(local < 3, <caret>)",
+            "if row.Map < <caret>", "pick(row.Map < local, <caret>)",
             "pick(value: <caret>)", "pick(Map<str, u64>.new(), <caret>)", "Student { name: <caret> }",
             "let s = \"Map<str, \"\n label(<caret>)", "\"\${local < <caret>}\"",
         )) {
@@ -70,6 +76,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertContainsElements(names("fn f(pub: str) { pub <caret> }"), "pub", "str", "return")
         assertContainsElements(names("struct Row { pub <caret> }"), "str", "u64")
         assertContainsElements(names("const X: u64 = pick(pub <caret>)"), "str", "u64")
+        assertContainsElements(names("const X: u64 = pub <caret>"), "str", "u64")
     }
 
     fun testInitializerFieldsAndTypes() {

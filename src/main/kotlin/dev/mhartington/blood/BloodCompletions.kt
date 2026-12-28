@@ -3,6 +3,8 @@ package dev.mhartington.blood
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.TokenType
 
+private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
+
 /** A per-request snapshot. Keep incomplete expressions local and never consult the index or disk. */
 internal class BloodCompletions(source: CharSequence, start: Int) {
     private val words = mutableListOf<String>()
@@ -63,7 +65,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             when (word(i)) {
                 "struct", "enum", "type" -> {
                     // Unlike struct and enum, type can also be an ordinary name.
-                    if (word(i) == "type" && word(i + 2) != "=") continue
+                    if (word(i) == "type" && (i + 1 in lineSeparators || word(i + 2) != "=")) continue
                     val name = word(i + 1)
                     val initial = name.firstOrNull() ?: continue
                     if (name in BloodWords.RESERVED || (!initial.isLetter() && initial != '_')) continue
@@ -100,12 +102,14 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             }
         }
         if (word(caret - 1) == ".") return members(caret - 2)
-        if (word(caret - 1) in listOf("priv", "pub") && enclosingDelimiter() < 0) {
-            return listOf("fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle", "linear")
-                .map { Suggestion(it) }
+        if (isVisibilityModifier(caret - 1)) {
+            return listOf(
+                "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",
+                "linear", "extern", "shareable", "impl",
+            ).map { Suggestion(it) }
         }
         if (expectsType()) {
-            val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + BloodMembers.instances.keys
+            val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + containerArity.keys
             return types.values + (builtins - types.keys).map { Suggestion(it) }
         }
         initializerFields()?.let { return it }
@@ -115,35 +119,55 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         return (names + keywords.map { Suggestion(it) }).distinctBy { it.name }.filter { it.name.isNotEmpty() }
     }
 
+    private fun isVisibilityModifier(i: Int): Boolean {
+        if (word(i) != "priv" && word(i) != "pub") return false
+        val previous = word(i - 1)
+        val startsItem = i == 0 || i in lineSeparators || previous in listOf("}", ";", ")") || previous.startsWith("@")
+        return startsItem && enclosingDelimiter() < 0
+    }
+
     private fun expectsType(): Boolean {
         val before = if (word(caret - 1) == "view") caret - 2 else caret - 1
+        if (startsAnnotation(before)) return true
         return when (word(before)) {
-            "->" -> true
-            ":" -> before in declarationColons || word(before - 2) == "let" || word(before - 2) == "const"
-            "<" -> isContainer(before - 1)
+            "<" -> isContainer(before - 1, 1)
             "," -> followsTypeArgument(before)
-            else -> false
+            else -> lastLineSeparator == caret && followsTypeArgument(caret)
         }
     }
 
-    private fun isContainer(i: Int): Boolean {
+    private fun startsAnnotation(i: Int): Boolean {
+        if (word(i) == "->") return true
+        if (word(i) != ":") return false
+        if (i in declarationColons || word(i - 2) == "let" || word(i - 2) == "const") return true
+        return word(i - 1) == ")" && word(enclosingDelimiter(i - 1) - 1) == "let"
+    }
+
+    private fun isContainer(i: Int, argument: Int): Boolean {
         val name = word(i)
-        return name in BloodMembers.instances && name !in BloodWords.SCALARS && binding(name) == null
+        if ((containerArity[name] ?: 0) < argument) return false
+        // A binding called Vec can be compared as a value, but cannot shadow a type annotation.
+        if (startsAnnotation(i - 1)) return true
+        if (word(i - 1) == ".") return word(i - 2) == "std" && binding("std") == null
+        return binding(name) == null && name !in globals
     }
 
     // Walk back over the first argument, including nested types in Map<Option<Vec<T>>, ...>.
-    private fun followsTypeArgument(comma: Int): Boolean {
+    private fun followsTypeArgument(separator: Int): Boolean {
         var depth = 0
-        for (i in comma - 1 downTo 0) {
+        for (i in separator - 1 downTo 0) {
             when (word(i)) {
-                ">", ")", "]" -> depth++
+                ">" -> depth++
                 "<" -> {
-                    if (depth == 0) return word(i - 1) in listOf("Map", "Result") && isContainer(i - 1)
+                    if (depth == 0) return isContainer(i - 1, 2)
                     depth--
                 }
-                "(", "[" -> if (depth == 0) return false else depth--
-                "{", "}", "=", ":", ";" -> return false
-                "," -> if (depth == 0) return false
+                "=", ":" -> return false
+                ";", "," -> if (depth == 0) return false
+                else -> {
+                    depth -= nestingChange(i)
+                    if (depth < 0) return false
+                }
             }
         }
         return false
@@ -168,9 +192,9 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         }
     }
 
-    private fun enclosingDelimiter(): Int {
+    private fun enclosingDelimiter(end: Int = caret): Int {
         var depth = 0
-        var open = caret - 1
+        var open = end - 1
         while (open >= 0) {
             depth -= nestingChange(open)
             if (depth < 0) break
