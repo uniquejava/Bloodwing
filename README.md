@@ -1,6 +1,21 @@
-# Blood for JetBrains IDEs
+# Bloodwing
 
-Unofficial editor support for the [Blood](https://github.com/anomalyco/blood) programming language. Needs a JetBrains IDE version 2025.3 or newer.
+Bloodwing adds local code completion to [Mike Hartington’s Blood plugin](https://github.com/mhartington/idea-blood) for JetBrains IDEs 2025.3 and newer. It works without a running [Blood](https://github.com/anomalyco/blood) language server.
+
+## Try it
+
+In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the built ZIP and restart if prompted. This fork keeps the original plugin ID. Installing it replaces Blood, and an upstream Marketplace update can replace Bloodwing. To switch back, uninstall Bloodwing and reinstall Blood.
+
+Open a `.blood` file and type a dot, or invoke **Code → Code Completion → Basic**. In [the shop example](test-project/src/shop.blood), try `lines.is` inside `first_qty`. Accepting `is_empty` inserts `is_empty()`. Calls with arguments place the caret inside the parentheses. Existing parentheses are reused.
+
+| Expression | Example suggestions |
+| --- | --- |
+| `lines.` for `lines: Vec<Line>` | `is_empty()`, `len()`, `push(…)` |
+| `line.` inside `for line in lines` | `sku`, `qty`, `status`, `total()` |
+| `line.sku.` | `clone()`, `trim()`, `starts_with(…)` |
+| `scores.` for `scores: Map<str, u64>` | `insert(…)`, `get_cloned(…)`, `contains(…)` |
+
+Completion reads the current buffer, including unsaved edits. It uses simple declarations, block scopes, field chains and direct function returns. It suggests names, keywords, structs, functions and common Blood 0.0.26 methods for `Vec`, `Map`, `Set`, `str`, `Option` and `Result`. It skips comments and literal text. Cross-file resolution, generic constraints, complex expressions and full type inference are outside its scope. The compiler remains authoritative.
 
 ## Features
 
@@ -15,34 +30,17 @@ The plugin looks for `blood` on your `PATH`, then in the folders its installers 
 
 ```sh
 ./gradlew runIde                             # an IDE with the plugin and test-project/ open
-./gradlew test buildPlugin                   # the ZIP lands in build/distributions/
+./gradlew -Pversion=0.1.1 test buildPlugin   # build/distributions/idea-blood-0.1.1.zip
 ./gradlew verifyPlugin                       # compatibility with the oldest and newest supported IDEs
 ```
 
+To reuse a local IDE for compilation and tests, add `-PlocalIde="/Applications/IntelliJ IDEA.app"`.
+
 [AGENTS.md](AGENTS.md) describes the code and its rules.
 
-## Releasing
+## Distribution
 
-1. While you work, describe changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
-2. On GitHub, open *Actions > Release > Run workflow* and choose `patch`, `minor` or `major`. A dry run is the default: it does everything except publish and push.
-3. When the dry run passes, run it again with *dry run* off.
-
-The workflow raises `version` in `gradle.properties`, dates the changelog section, runs the tests and the Plugin Verifier, signs, and publishes to JetBrains Marketplace. Only then does it push the version commit and tag, and create a GitHub release. JetBrains still reviews each version before it goes public.
-
-If publishing worked but the last step failed, don't run the workflow again: Marketplace refuses a version it already has. Raise the version and date the changelog by hand (`.github/scripts/bump-version.sh patch`, `./gradlew patchChangelog`), then commit, tag and push.
-
-### Secrets
-
-The workflow needs four repository secrets. With the signing key in `~/.blood-plugin-signing`, set them with the GitHub CLI; the last two ask for the value:
-
-```sh
-gh secret set CERTIFICATE_CHAIN < ~/.blood-plugin-signing/chain.crt
-gh secret set PRIVATE_KEY < ~/.blood-plugin-signing/private.pem
-gh secret set PRIVATE_KEY_PASSWORD
-gh secret set PUBLISH_TOKEN
-```
-
-`PUBLISH_TOKEN` comes from *My Tokens* in your JetBrains Marketplace profile. To replace the signing key, see [Plugin Signing](https://plugins.jetbrains.com/docs/intellij/plugin-signing.html). Never commit any of these.
+Use the ZIP locally. The inherited release workflow targets the original Marketplace ID. Do not run it for this fork.
 
 ## License
 

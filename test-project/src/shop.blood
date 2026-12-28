@@ -55,3 +55,16 @@ pub fn main() needs { std.sys.Stdio, Prices } fails { std.sys.IoError } {
     for l in lines { std.sys.Stdio.write_out("${describe(l)}\n")? }
     std.sys.Stdio.write_out("total: $$${total(lines) / 100}\n")?
 }
+
+// Completion: replace is_empty() with is and invoke Basic Completion.
+//    Inside the loop, delete qty and type the dot again to see Line fields.
+priv fn first_qty(lines: Vec<Line>) -> Option<u64> {
+    if lines.is_empty() { return .None }
+    for line in lines { return .Some(line.qty) }
+    .None
+}
+
+test "completion example" {
+    assert first_qty([]) == .None
+    assert first_qty([Line { sku: "tea", qty: 2 }]) == .Some(2)
+}

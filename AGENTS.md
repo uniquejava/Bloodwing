@@ -78,5 +78,5 @@ Releases go through `.github/workflows/release.yml`, described in `README.md`. D
 
 ## Known gaps
 
-- No completion, formatting or rename: `blood lsp` didn't offer them as of 0.0.21.
+- Local completion uses BloodCompletions.kt and BloodMembers.kt. No server completion, formatting or rename: `blood lsp` didn't offer them as of 0.0.21.
 - Uncommenting a `///` line removes only two slashes, `"""` doesn't auto-close, and Enter doesn't continue a `///` comment.

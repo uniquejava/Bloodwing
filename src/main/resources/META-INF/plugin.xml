@@ -1,12 +1,13 @@
-<idea-plugin url="https://github.com/mhartington/idea-blood">
+<idea-plugin url="https://github.com/uniquejava/Bloodwing">
     <id>dev.mhartington.blood</id>
-    <name>Blood</name>
-    <vendor email="mikehartington@gmail.com" url="https://github.com/mhartington">Mike Hartington</vendor>
+    <name>Bloodwing</name>
+    <vendor url="https://github.com/uniquejava/Bloodwing">uniquejava</vendor>
     <description><![CDATA[
         <p>Unofficial editor support for <a href="https://github.com/anomalyco/blood">Blood</a>, a self-hosting systems
         programming language.</p>
         <h3>Features</h3>
         <ul>
+            <li>Local member and name completion based on Blood declarations and common standard library signatures</li>
             <li>Syntax highlighting for <code>.blood</code> files, including nested string interpolation</li>
             <li>Colors you can change in <i>Settings | Editor | Color Scheme | Blood</i></li>
             <li>Comment toggling, brace matching, auto-closing quotes, indentation and code folding</li>
@@ -18,9 +19,8 @@
         finds <code>blood</code> on your <code>PATH</code> or in its default install folder, and starts
         <code>blood lsp</code> by itself. This needs an IDE with language server support. Everything else works without
         the toolchain.</p>
-        <h3>Feedback</h3>
-        <p>Report problems and ideas on <a href="https://github.com/mhartington/idea-blood/issues">GitHub</a>. Blood is in
-        early development, so its syntax may change between releases.</p>
+        <p>Bloodwing is a fork of <a href="https://github.com/mhartington/idea-blood">Blood by Mike Hartington</a>.
+        The two builds share a plugin ID, so installing one replaces the other.</p>
         <p>This plugin isn't affiliated with or endorsed by the authors of Blood.</p>
     ]]></description>
 
@@ -41,9 +41,11 @@
         <lang.parserDefinition language="Blood" implementationClass="dev.mhartington.blood.BloodParserDefinition"/>
         <lang.foldingBuilder language="Blood" implementationClass="dev.mhartington.blood.BloodFoldingBuilder"/>
 
+        <completion.contributor language="Blood" implementationClass="dev.mhartington.blood.BloodCompletionContributor"/>
         <lang.commenter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodCommenter"/>
         <lang.braceMatcher language="Blood" implementationClass="dev.mhartington.blood.editor.BloodBraceMatcher"/>
         <lang.quoteHandler language="Blood" implementationClass="dev.mhartington.blood.editor.BloodQuoteHandler"/>
+        <typedHandler implementation="dev.mhartington.blood.BloodDotHandler"/>
         <typedHandler implementation="dev.mhartington.blood.editor.BloodInterpolationTypedHandler"/>
         <lineIndentProvider implementation="dev.mhartington.blood.editor.BloodLineIndentProvider"/>
 

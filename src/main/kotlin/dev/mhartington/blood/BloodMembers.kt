@@ -1,0 +1,43 @@
+package dev.mhartington.blood
+
+/** Null args denotes a value, empty args a call with no explicit parameters. */
+internal data class Suggestion(val name: String, val type: String = "", val args: String? = null)
+
+// Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.
+internal object BloodMembers {
+    private fun call(name: String, type: String = "", args: String = "") = Suggestion(name, type, args)
+    private val sized = listOf(call("len", "u64"), call("is_empty", "bool"))
+    private val collection = sized + call("clear")
+
+    val instances = mapOf(
+        "Vec" to collection + listOf(
+            call("contains", "bool", "x: T"), call("push", args = "move x: T"),
+            call("pop", "T fails { NotFound }"), call("sort"),
+            call("get", "T fails { NotFound }", "i: u64"), call("get_view", "Option<view T>", "i: u64"),
+            call("get_cloned", "Option<T>", "i: u64"), call("slice", "Vec<T>", "from: u64, to: u64"),
+            call("remove", "T fails { NotFound }", "i: u64"), call("view_of", "[T]"),
+        ),
+        "Map" to collection + listOf(
+            call("contains", "bool", "k: K"), call("insert", args = "move k: K, move v: V"),
+            call("remove", "Option<V>", "k: K"), call("get", "V fails { NotFound }", "k: K"),
+            call("get_view", "Option<view V>", "k: K"), call("get_cloned", "Option<V>", "k: K"),
+            call("keys_view", "[K]"), call("keys", "Vec<K>"), call("capacity", "u64"),
+        ),
+        "Set" to collection + listOf(
+            call("insert", "bool", "move x: T"), call("contains", "bool", "x: T"), call("remove", "bool", "x: T"),
+        ),
+        "str" to sized + listOf(
+            call("clone", "str"), call("trim", "str"), call("lines", "Vec<str>"),
+            call("split", "Vec<str>", "separator: str"), call("push", args = "s: str"),
+            call("starts_with", "bool", "prefix: str"), call("ends_with", "bool", "suffix: str"),
+            call("contains", "bool", "s: str"), call("replace", "str", "from: str, to: str"),
+        ),
+        "Option" to listOf(call("is_some", "bool"), call("is_none", "bool"), call("unwrap_or", "T", "move fallback: T")),
+        "Result" to listOf(call("is_ok", "bool"), call("is_err", "bool"), call("ok", "Option<T>"), call("err", "Option<E>")),
+    )
+    val constructors = mapOf(
+        "Vec" to listOf(call("new", "Vec<T>"), call("with_capacity", "Vec<T>", "cap: u64")),
+        "Map" to listOf(call("new", "Map<K, V>")),
+        "Set" to listOf(call("new", "Set<T>")),
+    )
+}

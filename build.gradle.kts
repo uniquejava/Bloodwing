@@ -21,7 +21,8 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        intellijIdea("2025.3.6.4")
+        val localIde = providers.gradleProperty("localIde").orNull
+        if (localIde != null) local(file(localIde)) else intellijIdea("2025.3.6.4")
         testFramework(TestFrameworkType.Platform)
         pluginVerifier()
         zipSigner()
@@ -43,7 +44,8 @@ intellijPlatform {
     pluginConfiguration {
         // This version's section of CHANGELOG.md.
         changeNotes = version.map {
-            changelog.renderItem(changelog.get(it).withHeader(false).withEmptySections(false), Changelog.OutputType.HTML)
+            val notes = changelog.getOrNull(it) ?: changelog.getUnreleased()
+            changelog.renderItem(notes.withHeader(false).withEmptySections(false), Changelog.OutputType.HTML)
         }
         ideaVersion {
             sinceBuild = "253"
@@ -71,7 +73,7 @@ intellijPlatform {
 }
 
 changelog {
-    repositoryUrl = "https://github.com/mhartington/idea-blood"
+    repositoryUrl = "https://github.com/uniquejava/Bloodwing"
     groups.empty()
 }
 

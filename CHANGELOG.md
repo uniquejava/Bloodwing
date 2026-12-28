@@ -4,6 +4,10 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ## [Unreleased]
 
+### Added
+
+- Bloodwing offers dot completion for common Blood 0.0.26 methods and same-file struct fields and methods, as well as local names, functions, types and keywords. Calls insert parentheses and position the caret.
+
 ### Changed
 
 - Releases are now built and published automatically
