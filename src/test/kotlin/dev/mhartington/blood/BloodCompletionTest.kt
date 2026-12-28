@@ -8,6 +8,70 @@ import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
 class BloodCompletionTest : BasePlatformTestCase() {
     private val student = "struct Student { name: str, score: u64 = 0 }\n"
 
+    private fun assertTypeChoices(code: String) {
+        val items = names(student + "enum Status { Open, Paid }\nfn label() -> str {}\n" + code)
+        assertContainsElements(items, "str", "u64", "Vec", "Student", "Status")
+        assertDoesntContain(items, "local", "label", "return", "let", "fn")
+    }
+
+    fun testBindingAndReturnTypes() {
+        assertTypeChoices("fn f(local: str) { let x: <caret> = local }")
+        assertTypeChoices("const LIMIT: <caret> = 3")
+        assertTypeChoices("fn f() -> // return type\n <caret>")
+        assertTypeChoices("fn f(local: str, x: view <caret>) {}")
+        assertTypeChoices("struct Row { pub name: <caret> }")
+    }
+
+    fun testTypeNamesFromDeclarationsOnly() {
+        val items = names(
+            "type Score = u64\n// struct Fake {}\nfn f() { let type = \"enum Hidden {}\"\nlet x: <caret> }\n" + student
+        )
+        assertContainsElements(items, "Score", "Student", "buf", "simd")
+        assertDoesntContain(items, "type", "Fake", "Hidden", "=", "f")
+    }
+
+    fun testTypeInsertionPreservesSuffix() {
+        for ((prefix, type) in listOf("st" to "str", "u6" to "u64", "Ve" to "Vec", "Stu" to "Student")) {
+            val suffix = if (type == "Vec") "<Student>" else ""
+            for (position in listOf("fn f() -> # { body() }", "fn f() { let x: # = value }", "fn f() -> Map<str, #> {}")) {
+                val code = student + position.replace("#", "$prefix<caret>$suffix")
+                complete(code, type, code.replace("$prefix<caret>", "$type<caret>"))
+            }
+        }
+    }
+
+    fun testKnownTypeArguments() {
+        assertTypeChoices("fn f() { let xs: Vec<<caret>")
+        assertTypeChoices("fn f() -> Map<str, // value\n Vec<<caret>>> {}")
+        assertTypeChoices("fn f() { let xs: Map<Option<Vec<str>>, <caret>> = Map.new() }")
+        assertTypeChoices("fn f() { let x = Result<u64, <caret>>.Ok(7) }")
+        assertTypeChoices("fn f() { \"\${show(Option<<caret>>.None)}\" }")
+    }
+
+    fun testComparisonsAndValuesKeepExpressions() {
+        val header = student + "fn label() -> str {}\nfn f(local: u64, Vec: u64) { "
+        for (value in listOf(
+            "let x = <caret>", "if local < <caret>", "if Vec < <caret>", "pick(local < 3, <caret>)",
+            "pick(value: <caret>)", "pick(Map<str, u64>.new(), <caret>)", "Student { name: <caret> }",
+            "let s = \"Map<str, \"\n label(<caret>)", "\"\${local < <caret>}\"",
+        )) {
+            assertContainsElements(names(header + value + " }"), "local", "label", "return")
+        }
+    }
+
+    fun testTopLevelVisibility() {
+        val header = student + "const COUNT: u64 = 1\nfn label() { let local = 2 }\n"
+        for (modifier in listOf("priv", "pub")) {
+            val items = names(header + "$modifier // declaration\n <caret>")
+            assertContainsElements(items, "fn", "struct", "enum", "const")
+            assertDoesntContain(items, "Student", "COUNT", "local", "label", "str", "u64", "Vec", "if", "return")
+            complete("$modifier st<caret> Record {}", "struct", "$modifier struct<caret> Record {}")
+        }
+        assertContainsElements(names("fn f(pub: str) { pub <caret> }"), "pub", "str", "return")
+        assertContainsElements(names("struct Row { pub <caret> }"), "str", "u64")
+        assertContainsElements(names("const X: u64 = pick(pub <caret>)"), "str", "u64")
+    }
+
     fun testInitializerFieldsAndTypes() {
         myFixture.configureByText("main.blood", student + "fn f() { let xs = [Student{<caret>}] }")
         val fields = myFixture.completeBasic().associate { item ->
@@ -206,6 +270,15 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testTypePopupOmitsMatchingValues() {
+        val code = "struct Student {}\nfn study() {}\nfn f(stuff: str) { let x: Vec<<caret>> = [] }"
+        myFixture.configureByText("main.blood", code)
+        type("Stu")
+        assertEquals(listOf("Student"), lookup.items.map { it.lookupString })
+        type("\n")
+        myFixture.checkResult(code.replace("<caret>", "Student<caret>"))
+    }
+
     fun testInitializerPopupAndEnter() {
         val code = "struct Student { name: str, score: u64 }\nfn f() { let xs = [Student {<caret>}] }"
         myFixture.configureByText("main.blood", code)

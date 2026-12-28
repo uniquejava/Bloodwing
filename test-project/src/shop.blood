@@ -56,7 +56,12 @@ pub fn main() needs { std.sys.Stdio, Prices } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("total: $$${total(lines) / 100}\n")?
 }
 
-// Completion: replace is_empty() with is and invoke Basic Completion.
+// Basic Completion: try each edit separately, then undo it.
+// 1. Replace fn after priv with f. Choose fn. At an empty prefix, struct and enum are offered too.
+// 2. Replace Option after -> with Op. Choose Option. The existing <u64> stays in place.
+// 3. In the test below, replace Vec with V, then Line inside the brackets with Li. Choose Vec and Line.
+//    Only types are offered after the colon and inside <...>. Neither first_qty nor return should appear.
+// 4. Replace is_empty() with is and invoke Basic Completion.
 //    Inside the loop, delete qty and type the dot again to see Line fields.
 priv fn first_qty(lines: Vec<Line>) -> Option<u64> {
     if lines.is_empty() { return .None }
@@ -65,7 +70,8 @@ priv fn first_qty(lines: Vec<Line>) -> Option<u64> {
 }
 
 test "completion example" {
-    assert first_qty([]) == .None
+    let empty: Vec<Line> = []
+    assert first_qty(empty) == .None
     // Clear the fields inside Line below. Type sk and press Enter to insert sku: and a space.
     // Type "tea", then a comma. Basic Completion offers qty and status. Pick qty with Tab and type 2.
     assert first_qty([Line { sku: "tea", qty: 2 }]) == .Some(2)

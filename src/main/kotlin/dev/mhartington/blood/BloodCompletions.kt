@@ -11,6 +11,8 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private var lastLineSeparator = -1
     private var editedWord = -1
     private val globals = linkedMapOf<String, Suggestion>()
+    private val types = linkedMapOf<String, Suggestion>()
+    private val declarationColons = mutableSetOf<Int>()
     private val fields = mutableMapOf<String, List<Suggestion>>()
     private val methods = mutableMapOf<String, MutableList<Suggestion>>()
     private val associated = mutableMapOf<String, MutableList<Suggestion>>()
@@ -59,10 +61,14 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     fun suggestions(): List<Suggestion> {
         for (i in words.indices) {
             when (word(i)) {
-                "struct" -> {
+                "struct", "enum", "type" -> {
+                    // Unlike struct and enum, type can also be an ordinary name.
+                    if (word(i) == "type" && word(i + 2) != "=") continue
                     val name = word(i + 1)
-                    globals[name] = Suggestion(name, "struct")
-                    if (word(i + 2) == "{") fields[name] = declarations(i + 3)
+                    val initial = name.firstOrNull() ?: continue
+                    if (name in BloodWords.RESERVED || (!initial.isLetter() && initial != '_')) continue
+                    types[name] = Suggestion(name, word(i))
+                    if (word(i) == "struct" && word(i + 2) == "{") fields[name] = declarations(i + 3)
                 }
                 "fn" -> readFunction(i)
             }
@@ -94,11 +100,53 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             }
         }
         if (word(caret - 1) == ".") return members(caret - 2)
+        if (word(caret - 1) in listOf("priv", "pub") && enclosingDelimiter() < 0) {
+            return listOf("fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle", "linear")
+                .map { Suggestion(it) }
+        }
+        if (expectsType()) {
+            val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + BloodMembers.instances.keys
+            return types.values + (builtins - types.keys).map { Suggestion(it) }
+        }
         initializerFields()?.let { return it }
-        val names = scopes.asReversed().flatMap { it.values } + globals.values
+        val names = scopes.asReversed().flatMap { it.values } + globals.values + types.values
         val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
             setOf("pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
         return (names + keywords.map { Suggestion(it) }).distinctBy { it.name }.filter { it.name.isNotEmpty() }
+    }
+
+    private fun expectsType(): Boolean {
+        val before = if (word(caret - 1) == "view") caret - 2 else caret - 1
+        return when (word(before)) {
+            "->" -> true
+            ":" -> before in declarationColons || word(before - 2) == "let" || word(before - 2) == "const"
+            "<" -> isContainer(before - 1)
+            "," -> followsTypeArgument(before)
+            else -> false
+        }
+    }
+
+    private fun isContainer(i: Int): Boolean {
+        val name = word(i)
+        return name in BloodMembers.instances && name !in BloodWords.SCALARS && binding(name) == null
+    }
+
+    // Walk back over the first argument, including nested types in Map<Option<Vec<T>>, ...>.
+    private fun followsTypeArgument(comma: Int): Boolean {
+        var depth = 0
+        for (i in comma - 1 downTo 0) {
+            when (word(i)) {
+                ">", ")", "]" -> depth++
+                "<" -> {
+                    if (depth == 0) return word(i - 1) in listOf("Map", "Result") && isContainer(i - 1)
+                    depth--
+                }
+                "(", "[" -> if (depth == 0) return false else depth--
+                "{", "}", "=", ":", ";" -> return false
+                "," -> if (depth == 0) return false
+            }
+        }
+        return false
     }
 
     private fun nestingChange(i: Int) = when (word(i)) {
@@ -120,9 +168,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         }
     }
 
-    /** Null means ordinary completion. An empty list means all fields are already present. */
-    private fun initializerFields(): List<Suggestion>? {
-        if (word(caret - 1) != "{" && word(caret - 1) != "," && lastLineSeparator != caret) return null
+    private fun enclosingDelimiter(): Int {
         var depth = 0
         var open = caret - 1
         while (open >= 0) {
@@ -130,6 +176,13 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             if (depth < 0) break
             open--
         }
+        return open
+    }
+
+    /** Null means ordinary completion. An empty list means all fields are already present. */
+    private fun initializerFields(): List<Suggestion>? {
+        if (word(caret - 1) != "{" && word(caret - 1) != "," && lastLineSeparator != caret) return null
+        val open = enclosingDelimiter()
         if (word(open) != "{" || open in parameters) return null
         val declared = fields[word(open - 1)] ?: return null
         // A bare type name can also end a condition, a signature or a declaration.
@@ -217,7 +270,10 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
 
     private fun declarations(from: Int): List<Suggestion> = buildList {
         forEachTopLevel(from) { i ->
-            if (word(i + 1) == ":") add(Suggestion(word(i), typeAt(i + 2)))
+            if (word(i + 1) == ":") {
+                declarationColons.add(i + 1)
+                add(Suggestion(word(i), typeAt(i + 2)))
+            }
         }
     }
 

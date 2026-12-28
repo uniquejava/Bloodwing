@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Basic completion filters suggestions to types in variable annotations, return types and common container type arguments. After a top-level `pub` or `priv`, it suggests declaration keywords.
 - Reformat Blood files or selections with the IDE's Reformat Code action. Local formatting adjusts indentation and spacing while preserving line breaks, comments and string contents.
 - In same-file struct initializers, completion shows the remaining fields and their types. Enter or Tab inserts `name: ` and preserves any existing value.
 - Bloodwing offers dot completion for common Blood 0.0.26 methods and same-file struct fields and methods, as well as local names, functions, types and keywords. Calls insert parentheses and position the caret.
