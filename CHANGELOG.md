@@ -10,7 +10,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
-- Releases are now built and published automatically
+- Bloodwing now uses its own plugin ID (`io.github.uniquejava.bloodwing`) and displays `uniquejava` as its vendor. Uninstall the original Blood plugin or Bloodwing 0.1.1 before switching.
 
 ## [0.1.0] - 2026-12-23
 

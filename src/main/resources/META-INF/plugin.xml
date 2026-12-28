@@ -1,10 +1,11 @@
 <idea-plugin url="https://github.com/uniquejava/Bloodwing">
-    <id>dev.mhartington.blood</id>
+    <id>io.github.uniquejava.bloodwing</id>
     <name>Bloodwing</name>
     <vendor url="https://github.com/uniquejava/Bloodwing">uniquejava</vendor>
     <description><![CDATA[
-        <p>Unofficial editor support for <a href="https://github.com/anomalyco/blood">Blood</a>, a self-hosting systems
-        programming language.</p>
+        <p>Bloodwing adds code completion and editor support for the
+        <a href="https://github.com/anomalyco/blood">Blood programming language</a>.
+        Type a dot after a variable to see methods and fields, even without a language server.</p>
         <h3>Features</h3>
         <ul>
             <li>Local member and name completion based on Blood declarations and common standard library signatures</li>
@@ -19,14 +20,14 @@
         finds <code>blood</code> on your <code>PATH</code> or in its default install folder, and starts
         <code>blood lsp</code> by itself. This needs an IDE with language server support. Everything else works without
         the toolchain.</p>
-        <p>Bloodwing is a fork of <a href="https://github.com/mhartington/idea-blood">Blood by Mike Hartington</a>.
-        The two builds share a plugin ID, so installing one replaces the other.</p>
+        <p>Uninstall Blood or Bloodwing 0.1.1 before installing this build. Both register the same file type.</p>
         <p>This plugin isn't affiliated with or endorsed by the authors of Blood.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
     <depends optional="true" config-file="blood-lsp.xml">com.intellij.modules.lsp</depends>
+    <incompatible-with>dev.mhartington.blood</incompatible-with>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="Blood"
@@ -53,7 +54,7 @@
     </extensions>
 
     <actions>
-        <action id="Blood.NewFile" class="dev.mhartington.blood.NewBloodFileAction">
+        <action id="Bloodwing.NewFile" class="dev.mhartington.blood.NewBloodFileAction">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
         </action>
     </actions>

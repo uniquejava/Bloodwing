@@ -1,10 +1,12 @@
 # Bloodwing
 
-Bloodwing adds local code completion to [Mike Hartington’s Blood plugin](https://github.com/mhartington/idea-blood) for JetBrains IDEs 2025.3 and newer. It works without a running [Blood](https://github.com/anomalyco/blood) language server.
+Bloodwing provides local code completion and editor support for [Blood](https://github.com/anomalyco/blood) in JetBrains IDEs 2025.3 and newer. Completion works without a running language server.
 
 ## Try it
 
-In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the built ZIP and restart if prompted. This fork keeps the original plugin ID. Installing it replaces Blood, and an upstream Marketplace update can replace Bloodwing. To switch back, uninstall Bloodwing and reinstall Blood.
+If you have the original Blood plugin or Bloodwing 0.1.1 installed, uninstall it first. They use the original Marketplace ID and register the same language and file type.
+
+In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the built ZIP and restart if prompted. **Installed** should show **Bloodwing** by **uniquejava**. The independent plugin ID is `io.github.uniquejava.bloodwing`. Future updates to the original Blood plugin do not apply to this ID.
 
 Open a `.blood` file and type a dot, or invoke **Code → Code Completion → Basic**. In [the shop example](test-project/src/shop.blood), try `lines.is` inside `first_qty`. Accepting `is_empty` inserts `is_empty()`. Calls with arguments place the caret inside the parentheses. Existing parentheses are reused.
 
@@ -29,19 +31,19 @@ The plugin looks for `blood` on your `PATH`, then in the folders its installers 
 ## Development
 
 ```sh
-./gradlew runIde                             # an IDE with the plugin and test-project/ open
-./gradlew -Pversion=0.1.1 test buildPlugin   # build/distributions/idea-blood-0.1.1.zip
-./gradlew verifyPlugin                       # compatibility with the oldest and newest supported IDEs
+./gradlew -Pversion=0.1.2 runIde             # an IDE with the plugin and test-project/ open
+./gradlew -Pversion=0.1.2 test buildPlugin   # build/distributions/Bloodwing-0.1.2.zip
+./gradlew -Pversion=0.1.2 verifyPlugin       # compatibility with the oldest and newest supported IDEs
 ```
 
-To reuse a local IDE for compilation and tests, add `-PlocalIde="/Applications/IntelliJ IDEA.app"`.
+Development builds stay at `0.1.2` until Bloodwing is stable. To reuse a local IDE for compilation and tests, add `-PlocalIde="/Applications/IntelliJ IDEA.app"`.
 
 [AGENTS.md](AGENTS.md) describes the code and its rules.
 
 ## Distribution
 
-Use the ZIP locally. The inherited release workflow targets the original Marketplace ID. Do not run it for this fork.
+Use the ZIP for local installation. The release workflow is manual and requires a separate Marketplace listing and credentials for Bloodwing.
 
 ## License
 
-[MIT](LICENSE). This project isn't affiliated with or endorsed by the authors of Blood.
+Bloodwing is a fork of [Mike Hartington’s idea-blood](https://github.com/mhartington/idea-blood). The original [MIT license and copyright notice](LICENSE) are included in the plugin JAR. This project isn't affiliated with or endorsed by the authors of Blood.

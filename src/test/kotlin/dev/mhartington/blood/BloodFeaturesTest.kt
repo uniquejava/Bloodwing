@@ -2,11 +2,13 @@ package dev.mhartington.blood
 
 import com.intellij.codeInsight.generation.actions.CommentByLineCommentAction
 import com.intellij.ide.fileTemplates.FileTemplateManager
+import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.lang.LanguageParserDefinitions
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.editor.HighlighterColors
 import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.extensions.PluginId
 import com.intellij.codeInsight.highlighting.BraceMatchingUtil
 import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiErrorElement
@@ -20,6 +22,13 @@ class BloodFeaturesTest : BasePlatformTestCase() {
         myFixture.configureByText("a.blood", before)
         myFixture.type(typed)
         myFixture.checkResult(after)
+    }
+
+    fun testBloodwingIdentity() {
+        val plugin = requireNotNull(PluginManagerCore.getPlugin(PluginId.getId("io.github.uniquejava.bloodwing")))
+        assertEquals("Bloodwing", plugin.name)
+        assertEquals("uniquejava", plugin.vendor)
+        assertEquals("https://github.com/uniquejava/Bloodwing", plugin.url)
     }
 
     fun testFlatPsi() {
@@ -130,7 +139,7 @@ class BloodFeaturesTest : BasePlatformTestCase() {
         val template = FileTemplateManager.getInstance(project).getInternalTemplate(NewBloodFileAction.TEMPLATE)
         assertEquals("blood", template.extension)
         assertEquals("namespace my_app", template.getText(mapOf("NAMESPACE" to "my_app")).trim())
-        assertNotNull(ActionManager.getInstance().getAction("Blood.NewFile"))
+        assertNotNull(ActionManager.getInstance().getAction("Bloodwing.NewFile"))
     }
 
     fun testBackspaceDeletesQuotePair() {

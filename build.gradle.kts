@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.changelog") version "2.5.0"
 }
 
-group = "dev.mhartington"
+group = "io.github.uniquejava"
 // `version` is in gradle.properties, where the release workflow raises it.
 
 repositories {
@@ -75,6 +75,15 @@ intellijPlatform {
 changelog {
     repositoryUrl = "https://github.com/uniquejava/Bloodwing"
     groups.empty()
+}
+
+tasks.processResources {
+    from("LICENSE") { into("META-INF") }
+}
+
+// The inherited release workflow expects this filename for its signed artifact.
+tasks.signPlugin {
+    signedArchiveFile.set(layout.buildDirectory.file("distributions/idea-blood-${project.version}-signed.zip"))
 }
 
 tasks.runIde {

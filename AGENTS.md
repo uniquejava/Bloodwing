@@ -8,8 +8,8 @@ Editor support for [Blood](https://github.com/anomalyco/blood) (`.blood`), writt
 ./gradlew test                                   # all tests
 ./gradlew test --tests '*BloodLexerTest*'        # one class
 BLOOD_CORPUS=/path/to/blood ./gradlew test       # also lex every .blood file in a checkout
-./gradlew buildPlugin                            # build/distributions/*.zip
-./gradlew runIde                                 # sandbox IDE with test-project/ open
+./gradlew -Pversion=0.1.2 buildPlugin            # build/distributions/Bloodwing-0.1.2.zip
+./gradlew -Pversion=0.1.2 runIde                 # sandbox IDE with test-project/ open
 ```
 
 - In IDEA, the shared run configuration `Run Plugin (test-project)` (in `.run/`) does the same as `runIde`.
@@ -42,7 +42,7 @@ Kotlin sources are in `src/main/kotlin/dev/mhartington/blood/`.
 - **A new token type** needs a color in `BloodSyntaxHighlighter.KEYS`; a new color key also needs an entry in `BloodColorSettingsPage`.
 - **LSP stays optional.** Only code under `lsp/` may use `com.intellij.platform.lsp`, and it is registered in `META-INF/blood-lsp.xml`, so the plugin still loads in IDEs without that module. Stay silent when `blood` isn't installed, and don't start it in untrusted projects.
 - **Compatibility.** The minimum IDE is 2025.3 (`sinceBuild` 253): JVM 21, and Kotlin language and API level 2.2. The IDE supplies the Kotlin stdlib, so don't bundle it. The LSP classes used here are deprecated in 2027.1 but still needed for 2025.3.
-- **Plugin ID.** `dev.mhartington.blood` can't change once the plugin is published.
+- **Plugin ID.** Keep Bloodwing's ID stable at `io.github.uniquejava.bloodwing`. The published upstream ID `dev.mhartington.blood` belongs to Blood and is listed only as incompatible because both plugins register the same language.
 
 ## Working on Blood syntax
 
@@ -66,6 +66,8 @@ After a lexer change, run the tests with `BLOOD_CORPUS` set to a fresh clone. Va
 - [LSP API](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html)
 - [IntelliJ Platform Gradle Plugin](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html)
 - [Plugin Verifier](https://github.com/JetBrains/intellij-plugin-verifier): run `./gradlew verifyPlugin` after using a new platform API. It checks the oldest and newest supported IDEs, set in `build.gradle.kts`; add an installed one with `-PverifyIde="/path/to/IntelliJ IDEA.app"`. The first run downloads the IDEs and takes several minutes.
+
+Keep local builds and reinstalls at `0.1.2` with `-Pversion=0.1.2` until the user declares Bloodwing stable. Do not bump the version for fixes or features. Keep notes under Unreleased in `CHANGELOG.md`.
 
 Releases go through `.github/workflows/release.yml`, described in `README.md`. Don't raise `version` in `gradle.properties` by hand or put change notes in `plugin.xml`: the workflow does the first, and the notes come from `CHANGELOG.md`. Never commit or print signing keys or the Marketplace token, and start a release only when asked.
 
