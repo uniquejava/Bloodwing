@@ -1,0 +1,8 @@
+namespace stock
+
+// Hover over available to see its signature from the same server as orders.
+priv fn available(count: u64) -> bool { count > 0 }
+
+test "out of stock" {
+    assert !available(0)
+}

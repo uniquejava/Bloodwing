@@ -1,0 +1,2 @@
+// Open both packages under apps. They share one server. Opening trial starts a second one.
+Workspace { members: ["apps/*"] }

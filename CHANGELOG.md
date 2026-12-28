@@ -11,6 +11,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
+- Only packages listed in `workspace.blood` share a language server. Other packages inside the workspace directory start their own server on first use, restoring diagnostics, hover and navigation.
 - Standalone Blood files without a parent `package.blood` keep syntax highlighting and local completion without starting `blood lsp`.
 - Bloodwing now uses its own plugin ID (`io.github.uniquejava.bloodwing`) and displays `uniquejava` as its vendor. Uninstall the original Blood plugin or Bloodwing 0.1.1 before switching.
 

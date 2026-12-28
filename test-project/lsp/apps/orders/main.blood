@@ -1,0 +1,10 @@
+namespace orders
+
+// Hover over Order here and in trial. Each package should resolve its own definition.
+@derive(Copy)
+priv struct Order { id: u64 }
+
+test "an order has an id" {
+    let order = Order { id: 7 }
+    assert order.id == 7
+}

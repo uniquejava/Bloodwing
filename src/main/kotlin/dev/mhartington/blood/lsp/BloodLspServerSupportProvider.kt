@@ -37,15 +37,15 @@ private class BloodLspServerDescriptor(project: Project, private val root: Virtu
         GeneralCommandLine(executable.toString(), "lsp").withWorkingDirectory(root.toNioPath())
 }
 
-/**
- * Only files in a package inside the project use LSP. Packages share their workspace's server.
- */
+/** Only declared members share a workspace server. Other packages run from their own directory. */
 internal fun bloodRoot(project: Project, file: VirtualFile): VirtualFile? {
     val projectDir = project.guessProjectDir() ?: return null
     val parents = generateSequence(file.parent) { if (it == projectDir) null else it.parent }.toList()
     if (parents.lastOrNull() != projectDir) return null
-    val packageDir = parents.firstOrNull { it.findChild("package.blood") != null } ?: return null
-    return parents.lastOrNull { it.findChild("workspace.blood") != null } ?: packageDir
+    val packageDir = parents.firstOrNull { it.findChild("package.blood")?.isDirectory == false } ?: return null
+    return parents.lastOrNull { directory ->
+        directory.findChild("workspace.blood")?.includesPackage(packageDir) == true
+    } ?: packageDir
 }
 
 private val EXECUTABLE = if (SystemInfo.isWindows) "blood.exe" else "blood"

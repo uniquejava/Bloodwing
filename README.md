@@ -26,7 +26,7 @@ Completion reads the current buffer, including unsaved edits. It uses simple dec
 - *New > Blood File*
 - Diagnostics, hover and navigation through `blood lsp`, in IDEs that support language servers and when [Blood](https://github.com/anomalyco/blood) is installed
 
-The plugin looks for `blood` on your `PATH`, then in the folders its installers use. In trusted projects, it starts the language server for files under a `package.blood` manifest. Packages in a workspace share a server. Standalone files keep syntax highlighting and local completion without starting a server.
+The plugin looks for `blood` on your `PATH`, then in the folders its installers use. In trusted projects, opening a Blood file under a `package.blood` manifest starts the language server on demand. Packages listed in the `members` array of `workspace.blood` share a server. Bloodwing recognizes explicit paths, direct children (`pkg/*`) and descendants (`pkg/**`). Each unlisted package gets its own server, even inside a workspace directory. Files outside any package keep syntax highlighting and local completion without starting a server.
 
 ## Development
 

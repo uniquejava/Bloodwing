@@ -1,0 +1,10 @@
+namespace orders
+
+// Cmd+click Order in the test. It should jump here, even with apps/orders open.
+// Move the let line above the test to see a syntax error, then undo.
+priv struct Order { label: str }
+
+test "an experimental order has a label" {
+    let order = Order { label: "sample" }
+    assert order.label == "sample"
+}

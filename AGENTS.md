@@ -30,7 +30,7 @@ BLOOD_CORPUS=/path/to/blood ./gradlew test       # also lex every .blood file in
 
 - In IDEA, the shared run configuration `Run Plugin (test-project)` (in `.run/`) does the same as `runIde`.
 - `runIde` opens a window and can stop at a license screen that only a person can answer. Stopping the Gradle task can leave the IDE process running.
-- Two tests pass without checking anything useful when their input is missing: `corpus` is skipped without `BLOOD_CORPUS`, and `testServerAnswersHover` returns early without a `blood` executable. Say so if you rely on them.
+- `corpus` is skipped without `BLOOD_CORPUS`. Both `testServerAnswersHover` and `testOnlyOpenedPackagesStartServersAndMembersShareOne` return early without a `blood` executable. Say so if you rely on them.
 
 ## Where things are
 
