@@ -5,12 +5,14 @@ import com.intellij.codeInsight.completion.CompletionContributor
 import com.intellij.codeInsight.completion.CompletionParameters
 import com.intellij.codeInsight.completion.CompletionResultSet
 import com.intellij.codeInsight.completion.CompletionType
+import com.intellij.codeInsight.completion.InsertionContext
 import com.intellij.codeInsight.editorActions.TypedHandlerDelegate
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiFile
+import com.intellij.psi.TokenType
 
 class BloodCompletionContributor : CompletionContributor(), DumbAware {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
@@ -20,7 +22,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val source = parameters.editor.document.immutableCharSequence
         val offset = parameters.offset
         var start = offset
-        while (start > 0 && source[start - 1].isNamePart()) start--
+        while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
         if (start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup) return
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
         for (item in BloodCompletions(source, start).suggestions()) {
@@ -28,7 +30,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
             if (item.initializerField) {
                 element = element.withInsertHandler { context, _ ->
                     if (context.completionChar == ':') context.setAddCompletionChar(false)
-                    insertFieldSeparator(context.editor, context.tailOffset)
+                    insertFieldSeparator(context)
                 }
             } else if (item.args != null) {
                 element = element.withTailText("(${item.args})", true).withInsertHandler { context, _ ->
@@ -44,26 +46,29 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         }
     }
 
-    private fun Char.isNamePart() = isLetterOrDigit() || this == '_'
-
-    private fun insertFieldSeparator(editor: Editor, end: Int) {
-        val document = editor.document
-        val text = document.charsSequence
-        // Tab replaces the rest of the identifier. Enter normally leaves it behind.
-        var suffix = end
-        while (text.getOrNull(suffix)?.isNamePart() == true) suffix++
-        if (suffix > end) document.deleteString(end, suffix)
-
-        var value = end
-        while (text.getOrNull(value)?.isWhitespace() == true) value++
-        if (text.getOrNull(value) == ':') {
-            value++
-            while (text.getOrNull(value)?.isWhitespace() == true) value++
-        } else {
-            document.insertString(end, ": ")
-            value = end + 2
+    private fun insertFieldSeparator(context: InsertionContext) {
+        val document = context.document
+        val end = context.tailOffset
+        val lexer = BloodLexer()
+        lexer.start(document.charsSequence, context.startOffset, document.textLength, 0)
+        fun nextToken() {
+            do {
+                lexer.advance()
+            } while (lexer.tokenType == TokenType.WHITE_SPACE || BloodTokenTypes.COMMENTS.contains(lexer.tokenType))
         }
-        editor.caretModel.moveToOffset(value)
+
+        // Tab replaces the rest of the identifier. Enter normally leaves it behind.
+        val nameEnd = lexer.tokenEnd
+        nextToken()
+        if (lexer.tokenType == BloodTokenTypes.COLON) {
+            nextToken()
+            val value = lexer.tokenStart - (nameEnd - end)
+            if (nameEnd > end) document.deleteString(end, nameEnd)
+            context.editor.caretModel.moveToOffset(value)
+        } else {
+            document.replaceString(end, nameEnd, ": ")
+            context.editor.caretModel.moveToOffset(end + 2)
+        }
     }
 }
 

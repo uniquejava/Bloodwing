@@ -34,9 +34,23 @@ class BloodCompletionTest : BasePlatformTestCase() {
         myFixture.checkResult(code.replace("<caret>", "score: <caret>"))
     }
 
+    fun testAcceptingWithColonAtEndOfFile() {
+        val code = student + "fn f() { Student { <caret>"
+        myFixture.configureByText("main.blood", code)
+        val items = myFixture.completeBasic()
+        myFixture.lookup.currentItem = items.first { it.lookupString == "name" }
+        myFixture.finishLookup(':')
+        myFixture.checkResult(code.replace("<caret>", "name: <caret>"))
+    }
+
     fun testEditingFieldKeepsExistingValue() {
         val code = student + "fn f() { Student { n<caret>ame :  \"Ada\", score: 7 } }"
         complete(code, "name", code.replace("n<caret>ame :  ", "name :  <caret>"))
+    }
+
+    fun testExistingSeparatorWithComments() {
+        val code = student + "fn f() { Student { n<caret> // label\n : // value\n \"Ada\" } }"
+        complete(code, "name", code.replace("n<caret>", "name").replace("\"Ada\"", "<caret>\"Ada\""))
     }
 
     fun testNewlineFieldsAroundEmptyLine() {
@@ -53,6 +67,11 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertEquals(setOf("name", "score"), names(code))
     }
 
+    fun testNewlineAfterFallibleFieldValue() {
+        val code = student + "fn f() { Student { name: get_name()?\n    <caret>\n} }"
+        assertEquals(setOf("score"), names(code))
+    }
+
     fun testOnlyKnownInitializersNarrowCompletion() {
         for (code in listOf(
             "struct Student { <caret> }",
@@ -60,6 +79,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
             student + "fn f() { other.Student { <caret> } }",
             student + "fn f() { Unknown { <caret> } }",
             student + "fn f(Student: bool) { if Student { <caret> } }",
+            student + "fn f(good: bool, Student: bool) { if good && Student { <caret> } }",
         )) {
             val items = names(code)
             assertTrue(code, "let" in items)
@@ -77,7 +97,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
 
     fun testInitializerValuesKeepOrdinaryCompletion() {
         val header = student + "fn label() -> str {}\nfn f(s: Student) { let local = 1\n Student { name: "
-        for (value in listOf("<caret>", "\n<caret>", "pick(1, <caret>)", "\"\${<caret>}\"")) {
+        for (value in listOf("<caret>", "\n<caret>", "move\n<caret>", "pick(1, <caret>)", "\"\${<caret>}\"")) {
             assertContainsElements(names(header + value + " } }"), "s", "local", "label")
         }
         assertContainsElements(names(header + "s.name.<caret> } }"), "trim", "clone")
@@ -105,6 +125,12 @@ class BloodCompletionTest : BasePlatformTestCase() {
     fun testCommasInsideValuesDoNotConsumeFields() {
         val code = student + "fn f() { Student { name: join(\"A, score\", score), <caret>"
         assertEquals(setOf("score"), names(code))
+    }
+
+    fun testTypeArgumentCommaIsNotAFieldSeparator() {
+        val code = "struct Row { result: Result<u64, bool>, score: u64 }\n" +
+            "fn f() { Row { result: Result<u64, <caret>bool>.Ok(7), score: 2 } }"
+        assertContainsElements(names(code), "bool")
     }
 
     private fun complete(code: String, name: String, expected: String) {

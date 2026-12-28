@@ -9,7 +9,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private val lineSeparators = mutableSetOf<Int>()
     private var caret = 0
     private var lastLineSeparator = -1
-    private var editingWord = false
+    private var editedWord = -1
     private val globals = linkedMapOf<String, Suggestion>()
     private val fields = mutableMapOf<String, List<Suggestion>>()
     private val methods = mutableMapOf<String, MutableList<Suggestion>>()
@@ -31,10 +31,15 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                     if (lexer.tokenStart + newline < start) lastLineSeparator = words.size
                 }
             } else if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
-                if (lexer.tokenStart == start) editingWord = true
-                canEndValue = kind != BloodTokenTypes.COLON && kind != BloodTokenTypes.DOT && kind != BloodTokenTypes.OPERATOR
-                // Opaque literals cannot introduce declarations. Interpolation holes still contain real code.
+                if (lexer.tokenStart == start) editedWord = words.size
                 val text = lexer.tokenText
+                canEndValue = when (kind) {
+                    BloodTokenTypes.COLON, BloodTokenTypes.DOT -> false
+                    BloodTokenTypes.OPERATOR -> text == "?"
+                    BloodTokenTypes.KEYWORD -> text == "true" || text == "false" || text == "self"
+                    else -> true
+                }
+                // Opaque literals cannot introduce declarations. Interpolation holes still contain real code.
                 when {
                     BloodTokenTypes.STRINGS.contains(kind) -> words.add("\"")
                     kind == BloodTokenTypes.INTERPOLATION_END -> words.add("end-hole")
@@ -127,13 +132,25 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         }
         if (word(open) != "{" || open in parameters) return null
         val declared = fields[word(open - 1)] ?: return null
-        val before = word(open - 2)
-        if (before in BloodWords.CONDITION_HEADS || before in listOf("struct", ".", "->", "in", "is", "let")) return null
+        // A bare type name can also end a condition, a signature or a declaration.
+        when (word(open - 2)) {
+            "", "{", "[", "(", "\${", ",", ":", "=", "=>", ";", "return", "fail", "move", "try" -> Unit
+            else -> if (open - 1 !in lineSeparators) return null
+        }
         val used = mutableSetOf<String>()
+        var typeEnd = -1
         forEachTopLevel(open + 1) { i ->
-            if (!(i == caret && editingWord) &&
-                (i == open + 1 || word(i - 1) == "," || i in lineSeparators)
-            ) used.add(word(i))
+            if (i < typeEnd) return@forEachTopLevel
+            // In Result<T, E>.Ok(...) the comma belongs to the type arguments.
+            if (word(i) == "<") {
+                val end = typeArgumentsEnd(i)
+                if (word(end - 1) == ">" && word(end) in listOf(".", "(", "{")) {
+                    if (caret in i until end) return null
+                    typeEnd = end
+                }
+            }
+            val startsField = i == open + 1 || word(i - 1) == "," || i in lineSeparators
+            if (startsField && i != editedWord) used.add(word(i))
         }
         return declared.filterNot { it.name in used }.map { it.copy(initializerField = true) }
     }
@@ -209,17 +226,21 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         if (first >= words.size) return ""
         var i = first + 1
         while (word(i) == "." && i + 1 < words.size) i += 2
-        if (word(i) == "<") {
-            var depth = 0
-            do {
-                when (word(i)) {
-                    "<" -> depth++
-                    ">" -> depth--
-                    "{", "}", ")", "fn", "let", ":" -> break
-                }
-                i++
-            } while (depth > 0 && i < words.size)
-        }
+        if (word(i) == "<") i = typeArgumentsEnd(i)
         return words.subList(first, i).joinToString("").replace(",", ", ")
+    }
+
+    private fun typeArgumentsEnd(open: Int): Int {
+        var i = open
+        var depth = 0
+        do {
+            when (word(i)) {
+                "<" -> depth++
+                ">" -> depth--
+                "{", "}", ")", "fn", "let", ":" -> break
+            }
+            i++
+        } while (depth > 0 && i < words.size)
+        return i
     }
 }
