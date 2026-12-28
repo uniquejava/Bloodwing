@@ -2,6 +2,22 @@
 
 Editor support for [Blood](https://github.com/anomalyco/blood) (`.blood`), written in Kotlin. The lexer drives almost everything; there is no grammar. Semantic features (diagnostics, hover, navigation) come from `blood lsp`, not from this plugin.
 
+## Agent skills
+
+Keep project-wide agent instructions in this file. Use a nested `AGENTS.md` for directory-specific rules.
+
+### Issue tracker
+
+Use GitHub Issues in `uniquejava/Bloodwing` for specs and tickets. See [Issue tracker](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Use the five default Matt Pocock triage labels. See [Triage labels](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Bloodwing has a single domain context. See [Domain docs](docs/agents/domain.md).
+
 ## Commands
 
 ```sh
