@@ -41,6 +41,7 @@
 
         <lang.parserDefinition language="Blood" implementationClass="dev.mhartington.blood.BloodParserDefinition"/>
         <lang.foldingBuilder language="Blood" implementationClass="dev.mhartington.blood.BloodFoldingBuilder"/>
+        <lang.formatter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodFormattingModelBuilder"/>
 
         <completion.contributor language="Blood" implementationClass="dev.mhartington.blood.BloodCompletionContributor"/>
         <lang.commenter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodCommenter"/>

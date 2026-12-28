@@ -41,7 +41,14 @@ pub fn six() -> u64 { double(3) }
 // 10. Copy this file into an empty project without package.blood. Open the copy: syntax colors remain,
 //     and typing `dou` inside six() offers `double` via basic completion. No Blood language server starts.
 
+// 11. Select this function and use Code > Reformat Code (Cmd+Option+L or Ctrl+Alt+L).
+//     The body should indent one level and read "a + b". Run again without a selection for the whole file.
+priv fn add(a:u64,b:u64)->u64{
+a+b
+}
+
 test "the editing samples are real Blood" {
+    assert add(2, 3) == 5
     assert label(4) == "double is 8"
     assert clamp(500) == 100
     assert six() == 6

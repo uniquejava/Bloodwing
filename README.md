@@ -23,6 +23,7 @@ Completion reads the current buffer, including unsaved edits. It uses simple dec
 
 - Syntax highlighting, including nested `"${...}"` interpolation, with colors you can change in *Settings > Editor > Color Scheme > Blood*
 - Comment toggling, brace matching, auto-closing quotes and brackets, indentation and folding
+- **Code → Reformat Code** (⌘⌥L on macOS, Ctrl+Alt+L on Windows and Linux) formats the selection or the whole file locally, even without `blood`. It follows the IDE's indent settings and adjusts spacing around common operators, commas, colons and braces. It keeps existing line breaks, comment text and string contents, including interpolation. Try [step 11 in editing.blood](test-project/src/editing.blood).
 - *New > Blood File*
 - Diagnostics, hover and navigation through `blood lsp`, in IDEs that support language servers and when [Blood](https://github.com/anomalyco/blood) is installed
 
