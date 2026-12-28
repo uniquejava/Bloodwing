@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+.intellijPlatform/
+build/
+out/
+
+# Signing material
+*.pem
+*.crt
+
+.DS_Store
