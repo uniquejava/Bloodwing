@@ -6,7 +6,10 @@ import com.intellij.psi.TokenType
 /** A per-request snapshot. Keep incomplete expressions local and never consult the index or disk. */
 internal class BloodCompletions(source: CharSequence, start: Int) {
     private val words = mutableListOf<String>()
+    private val lineSeparators = mutableSetOf<Int>()
     private var caret = 0
+    private var lastLineSeparator = -1
+    private var editingWord = false
     private val globals = linkedMapOf<String, Suggestion>()
     private val fields = mutableMapOf<String, List<Suggestion>>()
     private val methods = mutableMapOf<String, MutableList<Suggestion>>()
@@ -17,10 +20,19 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     init {
         val lexer = BloodLexer()
         lexer.start(source)
+        var canEndValue = false
         while (true) {
             val kind = lexer.tokenType ?: break
             ProgressManager.checkCanceled()
-            if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
+            if (kind == TokenType.WHITE_SPACE && canEndValue) {
+                val newline = lexer.tokenText.indexOf('\n')
+                if (newline >= 0) {
+                    lineSeparators.add(words.size)
+                    if (lexer.tokenStart + newline < start) lastLineSeparator = words.size
+                }
+            } else if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
+                if (lexer.tokenStart == start) editingWord = true
+                canEndValue = kind != BloodTokenTypes.COLON && kind != BloodTokenTypes.DOT && kind != BloodTokenTypes.OPERATOR
                 // Opaque literals cannot introduce declarations. Interpolation holes still contain real code.
                 val text = lexer.tokenText
                 when {
@@ -45,7 +57,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 "struct" -> {
                     val name = word(i + 1)
                     globals[name] = Suggestion(name, "struct")
-                    if (word(i + 2) == "{") fields[name] = declarations(i + 3, "}")
+                    if (word(i + 2) == "{") fields[name] = declarations(i + 3)
                 }
                 "fn" -> readFunction(i)
             }
@@ -77,10 +89,53 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             }
         }
         if (word(caret - 1) == ".") return members(caret - 2)
+        initializerFields()?.let { return it }
         val names = scopes.asReversed().flatMap { it.values } + globals.values
         val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
             setOf("pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
         return (names + keywords.map { Suggestion(it) }).distinctBy { it.name }.filter { it.name.isNotEmpty() }
+    }
+
+    private fun nestingChange(i: Int) = when (word(i)) {
+        "{", "(", "[", "\${" -> 1
+        "}", ")", "]", "end-hole" -> -1
+        else -> 0
+    }
+
+    /** Visit only direct children, including in incomplete lists and nested field defaults. */
+    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit) {
+        var depth = 0
+        for (i in from until words.size) {
+            val change = nestingChange(i)
+            if (depth == 0) {
+                if (change < 0 || word(i) == "fn" || word(i) == ";") return
+                visit(i)
+            }
+            depth += change
+        }
+    }
+
+    /** Null means ordinary completion. An empty list means all fields are already present. */
+    private fun initializerFields(): List<Suggestion>? {
+        if (word(caret - 1) != "{" && word(caret - 1) != "," && lastLineSeparator != caret) return null
+        var depth = 0
+        var open = caret - 1
+        while (open >= 0) {
+            depth -= nestingChange(open)
+            if (depth < 0) break
+            open--
+        }
+        if (word(open) != "{" || open in parameters) return null
+        val declared = fields[word(open - 1)] ?: return null
+        val before = word(open - 2)
+        if (before in BloodWords.CONDITION_HEADS || before in listOf("struct", ".", "->", "in", "is", "let")) return null
+        val used = mutableSetOf<String>()
+        forEachTopLevel(open + 1) { i ->
+            if (!(i == caret && editingWord) &&
+                (i == open + 1 || word(i - 1) == "," || i in lineSeparators)
+            ) used.add(word(i))
+        }
+        return declared.filterNot { it.name in used }.map { it.copy(initializerField = true) }
     }
 
     private fun members(end: Int): List<Suggestion> {
@@ -113,7 +168,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         val method = word(i + 2) == "."
         val open = i + if (method) 4 else 2
         if (word(open) != "(") return
-        val args = declarations(open + 1, ")")
+        val args = declarations(open + 1)
         var j = open + 1
         while (j < words.size && word(j) != ")" && !endsDeclaration(word(j))) j++
         if (word(j) != ")") return
@@ -143,11 +198,9 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
 
     private fun endsDeclaration(token: String) = token == "{" || token == "fn" || token == ";"
 
-    private fun declarations(from: Int, close: String): List<Suggestion> = buildList {
-        var i = from
-        while (i < words.size && word(i) != close && !endsDeclaration(word(i))) {
+    private fun declarations(from: Int): List<Suggestion> = buildList {
+        forEachTopLevel(from) { i ->
             if (word(i + 1) == ":") add(Suggestion(word(i), typeAt(i + 2)))
-            i++
         }
     }
 

@@ -66,5 +66,7 @@ priv fn first_qty(lines: Vec<Line>) -> Option<u64> {
 
 test "completion example" {
     assert first_qty([]) == .None
+    // Clear the fields inside Line below. Type sk and press Enter to insert sku: and a space.
+    // Type "tea", then a comma. Basic Completion offers qty and status. Pick qty with Tab and type 2.
     assert first_qty([Line { sku: "tea", qty: 2 }]) == .Some(2)
 }

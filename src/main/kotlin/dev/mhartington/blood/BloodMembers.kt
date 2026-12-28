@@ -1,7 +1,12 @@
 package dev.mhartington.blood
 
 /** Null args denotes a value, empty args a call with no explicit parameters. */
-internal data class Suggestion(val name: String, val type: String = "", val args: String? = null)
+internal data class Suggestion(
+    val name: String,
+    val type: String = "",
+    val args: String? = null,
+    val initializerField: Boolean = false,
+)
 
 // Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.
 internal object BloodMembers {

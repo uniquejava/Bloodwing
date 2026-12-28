@@ -20,12 +20,17 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val source = parameters.editor.document.immutableCharSequence
         val offset = parameters.offset
         var start = offset
-        while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
+        while (start > 0 && source[start - 1].isNamePart()) start--
         if (start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup) return
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
         for (item in BloodCompletions(source, start).suggestions()) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
-            if (item.args != null) {
+            if (item.initializerField) {
+                element = element.withInsertHandler { context, _ ->
+                    if (context.completionChar == ':') context.setAddCompletionChar(false)
+                    insertFieldSeparator(context.editor, context.tailOffset)
+                }
+            } else if (item.args != null) {
                 element = element.withTailText("(${item.args})", true).withInsertHandler { context, _ ->
                     val end = context.tailOffset
                     if (context.completionChar == '(') context.setAddCompletionChar(false)
@@ -37,6 +42,28 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
             }
             matches.addElement(element)
         }
+    }
+
+    private fun Char.isNamePart() = isLetterOrDigit() || this == '_'
+
+    private fun insertFieldSeparator(editor: Editor, end: Int) {
+        val document = editor.document
+        val text = document.charsSequence
+        // Tab replaces the rest of the identifier. Enter normally leaves it behind.
+        var suffix = end
+        while (text.getOrNull(suffix)?.isNamePart() == true) suffix++
+        if (suffix > end) document.deleteString(end, suffix)
+
+        var value = end
+        while (text.getOrNull(value)?.isWhitespace() == true) value++
+        if (text.getOrNull(value) == ':') {
+            value++
+            while (text.getOrNull(value)?.isWhitespace() == true) value++
+        } else {
+            document.insertString(end, ": ")
+            value = end + 2
+        }
+        editor.caretModel.moveToOffset(value)
     }
 }
 

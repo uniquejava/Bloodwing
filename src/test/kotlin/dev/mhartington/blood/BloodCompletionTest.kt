@@ -1,10 +1,112 @@
 package dev.mhartington.blood
 
 import com.intellij.codeInsight.lookup.Lookup
+import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
 
 class BloodCompletionTest : BasePlatformTestCase() {
+    private val student = "struct Student { name: str, score: u64 = 0 }\n"
+
+    fun testInitializerFieldsAndTypes() {
+        myFixture.configureByText("main.blood", student + "fn f() { let xs = [Student{<caret>}] }")
+        val fields = myFixture.completeBasic().associate { item ->
+            val presentation = LookupElementPresentation()
+            item.renderElement(presentation)
+            item.lookupString to presentation.typeText
+        }
+        assertEquals(mapOf("name" to "str", "score" to "u64"), fields)
+    }
+
+    fun testRemainingFieldsOnBothSides() {
+        val code = """
+            struct Row { id: u64, name: str, score: u64 = 0, active: bool }
+            fn f(active: bool) { Row { id: pick(1, 2), <caret>, active } }
+        """.trimIndent()
+        assertEquals(setOf("name", "score"), names(code))
+    }
+
+    fun testTabForRemainingDefaultField() {
+        val code = student + "fn f(name: str) { Student { name, <caret> } }"
+        myFixture.configureByText("main.blood", code)
+        assertEquals(listOf("score"), myFixture.completeBasic().orEmpty().map { it.lookupString })
+        myFixture.finishLookup(Lookup.REPLACE_SELECT_CHAR)
+        myFixture.checkResult(code.replace("<caret>", "score: <caret>"))
+    }
+
+    fun testEditingFieldKeepsExistingValue() {
+        val code = student + "fn f() { Student { n<caret>ame :  \"Ada\", score: 7 } }"
+        complete(code, "name", code.replace("n<caret>ame :  ", "name :  <caret>"))
+    }
+
+    fun testNewlineFieldsAroundEmptyLine() {
+        val code = """
+            struct Row { id: u64, name: str, score: u64 = 0, active: bool }
+            fn f(active: bool) {
+                Row {
+                    id: 1 // ignore }, name:
+                    <caret>
+                    active
+                }
+            }
+        """.trimIndent()
+        assertEquals(setOf("name", "score"), names(code))
+    }
+
+    fun testOnlyKnownInitializersNarrowCompletion() {
+        for (code in listOf(
+            "struct Student { <caret> }",
+            student + "fn f() -> Student { <caret> }",
+            student + "fn f() { other.Student { <caret> } }",
+            student + "fn f() { Unknown { <caret> } }",
+            student + "fn f(Student: bool) { if Student { <caret> } }",
+        )) {
+            val items = names(code)
+            assertTrue(code, "let" in items)
+            assertFalse(code, "score" in items)
+        }
+    }
+
+    fun testNestedInitializersAndDefaults() {
+        val header = student +
+            "struct Team { lead: Student = Student { name: \"Ada\" }, title: str, score: u64 }\nfn f() { Team { "
+        assertEquals(setOf("name", "score"), names(header + "lead: Student { <caret>"))
+        assertEquals(setOf("title", "score"), names(header + "lead: Student { name: \"A, B\", score: 7 }, <caret> } }"))
+        assertEquals(setOf("lead", "title", "score"), names(header + "<caret> } }"))
+    }
+
+    fun testInitializerValuesKeepOrdinaryCompletion() {
+        val header = student + "fn label() -> str {}\nfn f(s: Student) { let local = 1\n Student { name: "
+        for (value in listOf("<caret>", "\n<caret>", "pick(1, <caret>)", "\"\${<caret>}\"")) {
+            assertContainsElements(names(header + value + " } }"), "s", "local", "label")
+        }
+        assertContainsElements(names(header + "s.name.<caret> } }"), "trim", "clone")
+    }
+
+    fun testNoFieldInsertionInCommentsOrLiteralText() {
+        // IntelliJ can still offer plain words from the file in comments.
+        for (line in listOf("// Student { n<caret>", "\"Student { n<caret>\"")) {
+            myFixture.configureByText("main.blood", student + "fn f() { " + line)
+            val items = myFixture.completeBasic().orEmpty()
+            val name = items.find { it.lookupString == "name" }
+            if (name != null) {
+                myFixture.lookup.currentItem = name
+                myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
+            }
+            assertFalse(myFixture.editor.document.text.substringAfter("fn f()").contains("name:"))
+        }
+    }
+
+    fun testInitializerInsideInterpolation() {
+        val code = student + "fn f() { \"\${show(Student { <caret> })}\" }"
+        assertEquals(setOf("name", "score"), names(code))
+    }
+
+    fun testCommasInsideValuesDoNotConsumeFields() {
+        val code = student + "fn f() { Student { name: join(\"A, score\", score), <caret>"
+        assertEquals(setOf("score"), names(code))
+    }
+
     private fun complete(code: String, name: String, expected: String) {
         myFixture.configureByText("main.blood", code)
         val list = myFixture.completeBasic()
@@ -78,6 +180,15 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testInitializerPopupAndEnter() {
+        val code = "struct Student { name: str, score: u64 }\nfn f() { let xs = [Student {<caret>}] }"
+        myFixture.configureByText("main.blood", code)
+        type("n")
+        assertEquals(listOf("name"), lookup.items.map { it.lookupString })
+        type("\n")
+        myFixture.checkResult(code.replace("<caret>", "name: <caret>"))
+    }
+
     fun testDotOpensLookup() {
         myFixture.configureByText("main.blood", "fn average(classroom: Vec<Student>) { classroom<caret> }")
         type(".")
