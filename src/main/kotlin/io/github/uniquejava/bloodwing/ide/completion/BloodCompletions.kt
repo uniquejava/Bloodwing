@@ -72,7 +72,7 @@ internal class BloodCompletions(
         ) {
             deriveTargets(open)?.let { return it }
         }
-        if (previous == "let" || previous == "for" || previous == "const") return emptyList()
+        if (startsVariableName(caret)) return emptyList()
         scope.scanBindings()
         val types = scope.namespace.types
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
@@ -239,35 +239,41 @@ internal class BloodCompletions(
         return i == 0 || i in file.lineSeparators || previous in listOf("{", "}", ";", ")") || previous.startsWith("@")
     }
 
+    private fun startsPattern(i: Int) = word(i - 1) == "let" || word(i - 1) == "for" ||
+        (word(i - 1) == "assert" && word(i - 2) == "let")
+
+    private fun startsVariableName(i: Int) = word(i - 1) == "const" || startsPattern(i)
+
+    // Null leaves completion to the surrounding expression. An empty list means only a new name fits.
     private fun declarationModifiers(open: Int, previous: String): List<Suggestion>? {
         val modifiers = when {
-            word(open) == "(" && word(open - 1) in listOf("let", "for", "loop") -> emptyList()
+            word(open) == "(" && (startsPattern(open) || word(open - 1) == "loop") -> emptyList()
             open in file.parameterLists -> listOf("mut", "move")
             declarationKeyword(open) == "struct" -> listOf("pub", "priv")
             else -> return null
         }
         // In a default value, "move" can introduce an expression instead of a parameter.
-        val first = if (previous in modifiers) caret - 1 else caret
-        val before = word(first - 1)
-        val newline = if (first == caret) startsLine else first in file.lineSeparators
-        if (first != open + 1 && before != "," && !newline && !before.startsWith("@") &&
-            !followsGenericType(open, first)
-        ) return null
-        return if (first == caret) modifiers.map { Suggestion(it) } else emptyList()
+        val bindingStart = if (previous in modifiers) caret - 1 else caret
+        if (!startsBinding(open, bindingStart)) return null
+        return if (bindingStart == caret) modifiers.map { Suggestion(it) } else emptyList()
     }
 
-    private fun followsGenericType(open: Int, end: Int): Boolean {
-        // A closing '>' is also a comparison operator, so the lexer can't mark it as a line end.
-        if (word(end - 1) != ">") return false
-        val colon = file.declarationColons.lastOrNull { it in (open + 1) until end } ?: return false
-        return file.declaredTypeEnd(colon + 1) == end
+    private fun startsBinding(open: Int, first: Int): Boolean {
+        val newline = if (first == caret) startsLine else first in file.lineSeparators
+        if (first == open + 1 || newline) return true
+        return when (val before = word(first - 1)) {
+            "," -> true
+            ")" -> word(file.enclosingDelimiter(first - 1) - 1).startsWith("@")
+            ">" -> file.followsGenericType(open, first)
+            else -> before.startsWith("@")
+        }
     }
 
     private fun expectsType(): Boolean {
         val before = if (word(caret - 1) == "view") caret - 2 else caret - 1
         if (startsAnnotation(before)) return true
         return when (word(before)) {
-            "<" -> isContainer(before - 1, 1)
+            "<" -> followsTypeArgument(before + 1, 1)
             "," -> followsTypeArgument(before)
             else -> startsLine && followsTypeArgument(caret)
         }
@@ -276,34 +282,38 @@ internal class BloodCompletions(
     private fun startsAnnotation(i: Int): Boolean {
         if (word(i) == "->") return true
         if (word(i) != ":") return false
-        if (i in file.declarationColons || word(i - 2) in listOf("let", "for", "const")) return true
-        if (word(i - 1) == ")") return word(file.enclosingDelimiter(i - 1) - 1) in listOf("let", "for")
+        if (i in file.declarationColons || startsVariableName(i - 1)) return true
+        if (word(i - 1) == ")") return startsPattern(file.enclosingDelimiter(i - 1))
         // Generic structs aren't indexed for field lookup, but their fields still declare types.
         val open = file.enclosingDelimiter(i)
         return (word(open) == "(" && word(open - 1) == "loop") || declarationKeyword(open) == "struct"
     }
 
-    private fun isContainer(i: Int, argument: Int): Boolean {
+    private fun acceptsTypeArgument(i: Int, argument: Int): Boolean {
         val name = word(i)
-        // In an explicit annotation even an unknown Pair<A, B> contains type arguments.
-        if (startsAnnotation(i - 1)) return true
+        if (startsAnnotation(i - 1) || file.expressionTypeEnd(i + 1) >= caret) return true
         if ((containerArity[name] ?: 0) < argument) return false
         if (word(i - 1) == ".") return word(i - 2) == "std" && scope.binding("std") == null
         return scope.binding(name) == null && name !in scope.namespace.globals
     }
 
-    // Walk back over the first argument, including nested types in Map<Option<Vec<T>>, ...>.
-    private fun followsTypeArgument(separator: Int): Boolean {
+    // An inner type can be unknown even when the enclosing annotation is clear.
+    private fun followsTypeArgument(separator: Int, position: Int = 2): Boolean {
         var depth = 0
+        var argument = position
         for (i in separator - 1 downTo 0) {
             when (word(i)) {
                 ">" -> depth++
                 "<" -> {
-                    if (depth == 0) return isContainer(i - 1, 2)
-                    depth--
+                    if (depth > 0) depth--
+                    else {
+                        if (acceptsTypeArgument(i - 1, argument)) return true
+                        argument = 1
+                    }
                 }
                 "=", ":" -> return false
-                ";", "," -> if (depth == 0) return false
+                ";" -> if (depth == 0) return false
+                "," -> if (depth == 0) argument++
                 else -> {
                     depth -= file.nestingChange(i)
                     if (depth < 0) return false

@@ -201,13 +201,17 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     }
 
     private fun readFunction(i: Int, namespace: String, owner: Owner?, isPrivate: Boolean): BloodDeclaration? {
-        val method = word(i + 2) == "."
-        val nameIndex = i + if (method) 3 else 1
+        var nameIndex = i + 1
+        if (word(nameIndex) == "(") return null // Function pointer types have no parameter names.
+        while (word(nameIndex + 1) == ".") nameIndex += 2
+        val method = nameIndex > i + 1
         val generic = word(nameIndex + 1) == "<"
         val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
         if (word(open) != "(") return null
         parameterLists.add(open)
         val args = bindings(open + 1, parameters = true)
+        // Recognize declarations like fn std.Box.new<T>(...) without indexing them under std.
+        if (nameIndex > i + 3) return null
         var j = forEachTopLevel(open + 1) {}
         if (word(j) != ")") return null
         val result = j + 2
@@ -265,7 +269,18 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         append('}')
     }
 
-    fun declaredTypeEnd(from: Int): Int {
+    // Inside a declaration list '>' can end a type or compare two values in a default.
+    fun followsGenericType(open: Int, end: Int): Boolean {
+        for (i in end - 2 downTo open + 1) {
+            when (word(i)) {
+                ":" -> return declaredTypeEnd(i + 1) == end
+                "=" -> return false
+            }
+        }
+        return false
+    }
+
+    private fun declaredTypeEnd(from: Int): Int {
         var i = from
         while (true) {
             if (word(i) == "view") i++

@@ -36,15 +36,21 @@ class BloodCompletionTest : BasePlatformTestCase() {
         val type = "scores: Map<str, Vec<u64>> // by name\n    "
         assertEquals(setOf("mut", "move"), names("fn f(${type}<caret>) {}"))
         assertEquals(setOf("pub", "priv"), names("struct Row { ${type}<caret> }"))
+        assertEquals(setOf("pub", "priv"), names("struct Row<T> { values: Vec<T>\n <caret> }"))
         assertTypeChoices("fn f(scores: Map<Vec<str>, <caret>>) {}")
         assertTypeChoices("struct Row { grades: Map<str, <caret>> }")
     }
 
     fun testDeclarationModifiersDoNotReplaceTypeArguments() {
         assertTypeChoices("fn f(scores: Pair<str, <caret>>) {}")
+        assertTypeChoices("fn f(scores: pkg.Pair<str, <caret>>) {}")
+        assertTypeChoices("fn f(scores: Map<str, Pair<str, <caret>>>) {}")
+        assertTypeChoices("fn f(scores: Triple<str, u64, <caret>>) {}")
+        assertTypeChoices("fn f(x: u64 = make<str, <caret>>()) {}")
         assertTypeChoices("struct Row<T> { value: <caret> }")
         assertTypeChoices("struct Row { scores: Pair<str, <caret>> }")
         assertTypeChoices("fn f() { for score: <caret> in scores {} }")
+        assertTypeChoices("fn f() { for (name, score): <caret> in pairs {} }")
         assertTypeChoices("fn f() { loop (score: <caret> = 0) {} }")
     }
 
@@ -62,6 +68,13 @@ class BloodCompletionTest : BasePlatformTestCase() {
             val items = names("fn index_scores() {}\n" + position)
             assertTrue(position, "index_scores" in items)
         }
+    }
+
+    fun testDeclarationParametersAndFunctionPointerTypes() {
+        assertEquals(setOf("mut", "move"), names("fn std.Box.new<T>(<caret>) {}"))
+        assertTypeChoices("fn std.Box.new<T>(move value: <caret>) {}")
+        val tuple = names(student + "fn f(callback: fn((u64, <caret>), u64) -> u64) {}")
+        assertTrue("Student" in tuple)
     }
 
     fun testTypeNamesFromDeclarationsOnly() {
@@ -958,6 +971,8 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
             "fn f() { let <caret>",
             "fn f() { let // result\n    <caret>: u64 = score() }",
             "fn f() { let (name, <caret>) = pair }",
+            "fn f() { let assert <caret> = score() }",
+            "fn f() { let assert (name, <caret>) = pair }",
             "fn f() { for <caret> in scores {} }",
             "fn f() { loop (i = 0, <caret> = 1) {} }",
             "const <caret>: u64 = 0",
@@ -987,6 +1002,17 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
         myFixture.configureByText("main.blood", code)
         type("sc")
         assertNull(lookup)
+    }
+
+    fun testTypingFieldAfterAttributeArguments() {
+        val code = "struct Student { @std.Json(omit_empty) pub <caret> }\nfn score() {}\nfn u6_value() {}"
+        myFixture.configureByText("main.blood", code)
+        type("sc")
+        assertNull(lookup)
+        type("ore: u6")
+        val types = lookup.items.map { it.lookupString }
+        assertContainsElements(types, "u64")
+        assertDoesntContain(types, "u6_value")
     }
 
     fun testAttributePopupAfterCommentBeforeArguments() {
