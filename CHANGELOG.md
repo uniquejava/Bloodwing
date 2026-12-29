@@ -25,6 +25,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
+- Typing `{` after a known struct name in an initializer now opens completion with **Fill required fields** selected when required fields are missing. Press Tab to accept or type a field name to complete it individually.
 - Local builds and the shared IDEA run configuration now use the plugin version from `gradle.properties`.
 - Cross-file completion and hints respect workspace exclusions, source batches and nested workspaces. An unfinished field value no longer produces a type hint.
 - Completion and local type hints now resolve names in the current namespace and scope, including when you reopen a namespace later in the file.

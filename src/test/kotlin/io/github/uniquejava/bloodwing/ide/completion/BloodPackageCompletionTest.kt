@@ -661,6 +661,24 @@ class BloodPackageAutoPopupTest : CompletionAutoPopupTestCase() {
         myFixture.addFileToProject("package.blood", """Package { name: "shop", src: "src" }""")
     }
 
+    fun testOpeningBraceOffersFieldsFromAnotherFile() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        myFixture.addFileToProject("src/shop.blood",
+            "namespace shop\npriv struct Shipment { sku: str, units: u64, packed: bool = false }")
+        val code = "namespace shop\nfn f() { let order = Shipment <caret> }"
+        val caller = myFixture.addFileToProject("src/shop_tests.blood", code)
+        myFixture.configureFromExistingVirtualFile(caller.virtualFile)
+        type("{")
+        assertEquals("Fill required fields", lookup.currentItem?.lookupString)
+        assertContainsElements(lookup.items.map { it.lookupString }, "sku", "units", "packed")
+        type("\t")
+        myFixture.checkResult(code.replace("<caret>", "{sku: <caret>, units: }"))
+        type("\"tea\"\t2")
+        assertNull(lookup)
+        type("\t")
+        myFixture.checkResult(code.replace("<caret>", "{sku: \"tea\", units: 2<caret>}"))
+    }
+
     fun testTypeAndIndexedLinePopup() {
         myFixture.addFileToProject("src/shop.blood", """
             namespace shop

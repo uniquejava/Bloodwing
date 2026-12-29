@@ -35,12 +35,14 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val offset = parameters.offset
         var start = offset
         while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
-        val effectsOnly = start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup
+        // A numeric value like 2 can fuzzy-match f32 and steal Tab from a live template.
+        if (parameters.isAutoPopup && start < offset && source[start].isDigit()) return
+        val emptyPopup = start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
         val file = parameters.originalFile
         val analysis = BloodAnalysis.current(parameters.editor.document, file.virtualFile?.url ?: file.name)
         val completions = BloodCompletions(analysis, file::siblingDeclarations, start)
-        for (item in completions.suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
+        for (item in completions.suggestions(allowFill = start == offset, emptyPopup = emptyPopup)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
             if (item.snippet == Snippet.Main) {
@@ -85,7 +87,8 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 }
             } else if (item.fillFields.isNotEmpty()) {
                 val action = element.withInsertHandler { context, _ -> fillFields(context, item.fillFields) }
-                matches.addElement(PrioritizedLookupElement.withPriority(action, -1.0))
+                val priority = if (emptyPopup) 1.0 else -1.0
+                matches.addElement(PrioritizedLookupElement.withPriority(action, priority))
                 continue
             } else if (item.initializerField) {
                 element = element.withInsertHandler { context, _ ->
@@ -196,7 +199,10 @@ class BloodDotHandler : TypedHandlerDelegate() {
             val end = editor.caretModel.offset
             val doc = editor.document
             val start = doc.getLineStartOffset(doc.getLineNumber(end))
-            if (!effectPrefix.containsMatchIn(doc.charsSequence.subSequence(start, end))) return Result.CONTINUE
+            val prefix = doc.charsSequence.subSequence(start, end)
+            if (charTyped == '{') {
+                if (prefix.trimEnd().lastOrNull()?.isJavaIdentifierPart() != true) return Result.CONTINUE
+            } else if (!effectPrefix.containsMatchIn(prefix)) return Result.CONTINUE
         }
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
         return Result.STOP

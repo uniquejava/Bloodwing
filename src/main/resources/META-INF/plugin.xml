@@ -11,8 +11,8 @@
         <ul>
             <li>Follow fields and calls such as <code>lines[0].sku.trim().len()</code> using types in the same Blood package and namespace.</li>
             <li>See known element, key and value types in Vec, Map and Set method signatures.</li>
-            <li>Inside a struct initializer, type a field prefix to complete one field. At an empty field position,
-            invoke <i>Basic Completion</i> and choose <i>Fill required fields</i>. Press Tab to visit each new value.
+            <li>Type <code>{</code> after a struct name and press Tab to accept <i>Fill required fields</i>,
+            or start typing a field name to complete it individually. Press Tab to visit each new value.
             Existing fields and fields with defaults are skipped.</li>
         </ul>
         <h3>Features</h3>

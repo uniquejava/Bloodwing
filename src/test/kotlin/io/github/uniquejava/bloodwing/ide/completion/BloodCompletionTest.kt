@@ -857,6 +857,50 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testOpeningBraceOffersRequiredFieldsAndTabVisitsTheirValues() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = "struct Student { name: str, score: u64, active: bool = true }\nfn f() { let stu = Student<caret> }"
+        myFixture.configureByText("main.blood", code)
+        type("{")
+        assertEquals("Fill required fields", lookup.currentItem?.lookupString)
+        myFixture.checkResult(code.replace("<caret>", "{<caret>}"))
+        type("\t")
+        myFixture.checkResult(code.replace("<caret>", "{name: <caret>, score: }"))
+        type("\"Ada\"\t")
+        myFixture.checkResult(code.replace("<caret>", "{name: \"Ada\", score: <caret>}"))
+        type("98\t")
+        myFixture.checkResult(code.replace("<caret>", "{name: \"Ada\", score: 98<caret>}"))
+    }
+
+    fun testTypingAFieldPrefixAfterTheBraceOverridesFill() {
+        val code = "struct Student { first: str, score: u64 }\nfn f() { let stu = <caret> }"
+        myFixture.configureByText("main.blood", code)
+        type("Student {")
+        assertEquals("Fill required fields", lookup.currentItem?.lookupString)
+        type("f")
+        assertEquals(listOf("first"), lookup.items.map { it.lookupString })
+        type("\t")
+        myFixture.checkResult(code.replace("<caret>", "Student {first: <caret>}"))
+    }
+
+    fun testTypingAnUpdateAfterTheBraceLeavesTheTemplateUnused() {
+        val code = "struct Student { name: str, score: u64 }\nfn f(old: Student) { let stu = <caret> }"
+        myFixture.configureByText("main.blood", code)
+        type("Student{")
+        assertEquals("Fill required fields", lookup.currentItem?.lookupString)
+        type(" name: \"Ada\", ..old}")
+        myFixture.checkResult(code.replace("<caret>", "Student{ name: \"Ada\", ..old}<caret>"))
+    }
+
+    fun testOrdinaryBracesDoNotOpenFieldCompletion() {
+        val header = "struct Student { name: str, score: u64 }\n"
+        for (before in listOf("struct Student ", "fn f() -> Student ", "fn f() { if Student ", "fn f() { let s = Unknown")) {
+            myFixture.configureByText("main.blood", header + before + "<caret>")
+            type("{")
+            assertNull(before, lookup)
+        }
+    }
+
     fun testLeadingDotOptionReturnPopup() {
         val code = "fn first() -> Option<u64> { if true { return <caret> } .None }"
         myFixture.configureByText("main.blood", code)

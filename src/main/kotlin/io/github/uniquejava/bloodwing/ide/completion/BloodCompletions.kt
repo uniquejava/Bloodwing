@@ -59,7 +59,7 @@ internal class BloodCompletions(
     }
     private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
-    fun suggestions(allowFill: Boolean, effectsOnly: Boolean = false): List<Suggestion> {
+    fun suggestions(allowFill: Boolean, emptyPopup: Boolean = false): List<Suggestion> {
         scope.scanBindings()
         val types = scope.namespace.types
         val open = file.enclosingDelimiter(caret)
@@ -71,7 +71,7 @@ internal class BloodCompletions(
         if (addBraces && previous in effectClauses) {
             return effects(previous).map { it.copy(snippet = Snippet.EffectValue) }
         }
-        if (effectsOnly) return emptyList()
+        if (emptyPopup) return if (previous == "{") initializerFields(allowFill).orEmpty() else emptyList()
         if (isVisibilityModifier(caret - 1)) {
             return listOf(
                 "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",

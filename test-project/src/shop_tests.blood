@@ -18,10 +18,10 @@ test "describes a paid line" {
 
 test "fill required fields" {
     let sku = "tea"
-    // Clear the braces' contents. Invoke Basic Completion and choose Fill required fields.
+    // Delete both braces and their contents. Type { and press Tab to accept Fill required fields.
     // Type "tea", Tab, 2, Tab. The defaulted packed field should stay absent.
     let order = Shipment { sku: "tea", units: 2 }
-    // Keep the shorthand sku and the comma. Delete units: 1 and repeat to fill just units.
+    // Keep the shorthand sku and comma. Delete units: 1 and use Basic Completion to fill just units.
     let spare = Shipment { sku, units: 1 }
     assert order.units + spare.units == 3
     assert !order.packed
