@@ -1,5 +1,7 @@
 package dev.mhartington.blood
 
+import com.intellij.codeInsight.hints.declarative.impl.util.DeclarativeHintsDumpUtil
+import com.intellij.codeInsight.hints.declarative.impl.views.TextInlayPresentationEntry
 import com.intellij.codeInsight.lookup.Lookup
 import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl
@@ -429,6 +431,12 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertDoesntContain(services, "Billing", "Invoice", "Line")
     }
 
+    fun testEffectListsExcludeServiceCalls() {
+        for (clause in listOf("needs", "fails")) {
+            assertDoesntContain(names(prices + "fn f() $clause { Prices.<caret> } {}"), "cents")
+        }
+    }
+
     fun testBindingsShadowOnlyAfterTheirInitializerAndInsideTheirBlock() {
         val header = prices + "struct Line { qty: str }\nfn f(line: Line) needs { Prices } { "
         val local = "if true { let line = line.qty\nlet Prices = line\n"
@@ -439,6 +447,39 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertEquals(setOf("qty"), names(header + local + "} line.<caret> }"))
         assertEquals(setOf("qty"), names(prices + "struct Line { qty: str }\nfn f(Prices: Line) { Prices.<caret> }"))
         assertEquals(setOf("cents"), names(header + "let Prices = Prices.<caret> }"))
+    }
+
+    fun testOuterNameRemainsVisibleInMultilineArguments() {
+        val code = "struct Line { qty: str }\nfn read_qty(qty: str) -> str {}\n" +
+            "fn f(line: Line) { let line = read_qty(\n    line.<caret>\n)\nline.trim() }"
+        assertEquals(setOf("qty"), names(code))
+        val after = code.replace("line.<caret>", "line.qty").replace("trim()", "<caret>")
+        assertContainsElements(names(after), "trim", "len")
+    }
+
+    fun testReopenedNamespaceKeepsItsOwnConstants() {
+        val code = """
+            namespace shop
+            priv const ITEM: str = "tea"
+            namespace shop.invoice
+            priv const ITEM: u64 = 7
+            namespace shop
+            fn f() { let label = ITEM
+                label.<caret> }
+        """.trimIndent()
+        assertContainsElements(names(code), "trim", "len")
+        val forward = code.replace("let label = ITEM", "let label = UNIT") + "\npriv const UNIT: str = \"mug\""
+        assertContainsElements(names(forward), "trim", "len")
+    }
+
+    fun testKeywordPathSegmentsDoNotIntroduceDeclarations() {
+        for (part in listOf("namespace", "test")) {
+            val code = "namespace shop.$part\nstruct Line { qty: u64 }\n" +
+                "namespace shop.r#$part\nfn read(line: Line) { line.<caret> }"
+            assertEquals(setOf("qty"), names(code))
+        }
+        val header = "service Prices default Prices.layer { fn cents(sku: str) -> u64; }\n"
+        assertEquals(setOf("cents"), names(header + "fn f() needs { Prices } { Prices.<caret> }"))
     }
 
     fun testMethodReceiver() {
@@ -699,7 +740,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
     fun testServicePopupShowsOnlyDeclaredOperationAndKeepsArguments() {
         val call = "fn price() needs { Prices } { let result = Prices<caret>"
-        for ((accept, suffix) in listOf("\n" to "", "\t" to "(\"tea\")")) {
+        for ((accept, suffix) in listOf("\n" to "", "\t" to "(\"tea\")", "\n" to " (\"tea\")")) {
             val code = "namespace shop\n$call$suffix }\n$layers$prices$otherPrices"
             myFixture.configureByText("shop.blood", code)
             type(".")
@@ -709,7 +750,17 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
             assertEquals("(sku: str)", display.tailText)
             assertEquals("u64", display.typeText)
             type(accept)
-            myFixture.checkResult(code.replace("<caret>$suffix", ".cents(<caret>" + suffix.ifEmpty { "()" }.drop(1)))
+            val arguments = suffix.ifEmpty { "()" }.replace("(", "(<caret>")
+            val expected = code.replace("<caret>$suffix", ".cents$arguments")
+            myFixture.checkResult(expected)
+            if (suffix.isNotEmpty()) {
+                myFixture.doHighlighting()
+                val source = expected.replace("<caret>", "")
+                val rendered = DeclarativeHintsDumpUtil.dumpHints(source, myFixture.editor) { hint ->
+                    hint.getEntries().joinToString("") { (it as TextInlayPresentationEntry).text }
+                }
+                assertEquals(source.replace("let result", "let result/*<# : u64 #>*/"), rendered)
+            }
         }
     }
 

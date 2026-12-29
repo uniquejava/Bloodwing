@@ -1,5 +1,7 @@
 package dev.mhartington.blood
 
+import dev.mhartington.blood.BloodDeclaration.Kind
+
 /** Null args denotes a value, empty args a call with no explicit parameters. */
 internal data class BloodSymbol(
     val name: String,
@@ -22,7 +24,7 @@ internal data class BloodDeclaration(
     val parameters: List<BloodSymbol> = emptyList(),
     val fields: List<BloodSymbol> = emptyList(),
 ) {
-    enum class Kind { STRUCT, ENUM, TYPE, SERVICE, BUNDLE, FUNCTION, ASSOCIATED, OPERATION, IMPLEMENTATION }
+    enum class Kind { STRUCT, ENUM, TYPE, CONSTANT, SERVICE, BUNDLE, FUNCTION, ASSOCIATED, OPERATION, IMPLEMENTATION }
 
     fun call(skipReceiver: Boolean = false): BloodSymbol {
         val args = if (skipReceiver) parameters.drop(1) else parameters
@@ -34,27 +36,29 @@ internal data class BloodDeclaration(
 internal class BloodNamespace(declarations: List<BloodDeclaration>) {
     private val top = declarations.filter { it.owner == null }.groupBy { it.name }
     private val unique = top.values.mapNotNull { it.singleOrNull() }
-    val types = unique.filter { it.kind in typeKinds }.associate { it.name to BloodSymbol(it.name, it.kind.name.lowercase()) }
-    val globals = unique.filter { it.kind == BloodDeclaration.Kind.FUNCTION }.associate { it.name to it.call() }
-    val effects = unique.filter { it.kind == BloodDeclaration.Kind.SERVICE || it.kind == BloodDeclaration.Kind.BUNDLE }
-        .map { BloodSymbol(it.name, it.kind.name.lowercase()) }
-    val fields = unique.filter { it.kind == BloodDeclaration.Kind.STRUCT }
-        .associate { it.name to it.fields.groupBy { field -> field.name }.values.mapNotNull { group -> group.singleOrNull() } }
+    val types = unique.filter { it.kind in typeKinds }.associateBy { it.name }
+    val globals = unique.filter { it.kind == Kind.FUNCTION }.associate { it.name to it.call() }
+    val constants = unique.filter { it.kind == Kind.CONSTANT }.associate { it.name to BloodSymbol(it.name, it.type) }
+    val effects = unique.filter { it.kind == Kind.SERVICE || it.kind == Kind.BUNDLE }
+    val fields = unique.filter { it.kind == Kind.STRUCT }.associate { struct ->
+        struct.name to struct.fields.groupBy { it.name }.values.mapNotNull { it.singleOrNull() }
+    }
 
     private val members = declarations.filter {
-        it.kind == BloodDeclaration.Kind.ASSOCIATED || it.kind == BloodDeclaration.Kind.OPERATION
+        it.kind == Kind.ASSOCIATED || it.kind == Kind.OPERATION
     }.groupBy { it.owner }.mapValues { (owner, functions) ->
-        val service = top[owner]?.singleOrNull()?.kind == BloodDeclaration.Kind.SERVICE
-        functions.filter { (it.kind == BloodDeclaration.Kind.OPERATION) == service }
+        val service = top[owner]?.singleOrNull()?.kind == Kind.SERVICE
+        functions.filter { (it.kind == Kind.OPERATION) == service }
             .groupBy { it.name }.values.mapNotNull { it.singleOrNull() }
     }
 
-    fun ambiguous(name: String) = (top[name]?.size ?: 0) > 1
+    private fun ambiguous(name: String) = (top[name]?.size ?: 0) > 1
+
+    fun constructors(owner: String) = if (owner in top) emptyList() else BloodMembers.constructors[owner].orEmpty()
 
     fun staticMembers(owner: String): List<BloodSymbol> {
         if (ambiguous(owner)) return emptyList()
-        val builtins = if (owner in top) emptyList() else BloodMembers.constructors[owner].orEmpty()
-        return builtins + members[owner].orEmpty().map { it.call() }
+        return constructors(owner) + members[owner].orEmpty().map { it.call() }
     }
 
     fun instanceMembers(type: String): List<BloodSymbol> {
@@ -66,12 +70,12 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
         if (ambiguous(path)) return emptyList()
         val values = fields[path] ?: BloodMembers.instanceMethods(path, type)
         val methods = members[path].orEmpty().filter {
-            it.kind == BloodDeclaration.Kind.ASSOCIATED && it.parameters.firstOrNull()?.type?.substringBefore('<') == path
+            it.kind == Kind.ASSOCIATED && it.parameters.firstOrNull()?.type?.substringBefore('<') == path
         }
         return values + methods.map { it.call(skipReceiver = true) }
     }
 
     companion object {
-        private val typeKinds = setOf(BloodDeclaration.Kind.STRUCT, BloodDeclaration.Kind.ENUM, BloodDeclaration.Kind.TYPE)
+        private val typeKinds = setOf(Kind.STRUCT, Kind.ENUM, Kind.TYPE)
     }
 }

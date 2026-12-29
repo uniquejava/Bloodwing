@@ -90,10 +90,15 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 element = element.withTailText("(${item.args})", true).withInsertHandler { context, _ ->
                     val end = context.tailOffset
                     if (context.completionChar == '(') context.setAddCompletionChar(false)
-                    val existing = context.document.charsSequence.getOrNull(end) == '('
-                    if (!existing) context.document.insertString(end, "()")
-                    val empty = context.document.charsSequence.getOrNull(end + 1) == ')'
-                    context.editor.caretModel.moveToOffset(end + if (item.args.isEmpty() && empty) 2 else 1)
+                    val text = context.document.charsSequence
+                    var open = end
+                    while (text.getOrNull(open) == ' ' || text.getOrNull(open) == '\t') open++
+                    if (text.getOrNull(open) != '(') {
+                        open = end
+                        context.document.insertString(open, "()")
+                    }
+                    val empty = context.document.charsSequence.getOrNull(open + 1) == ')'
+                    context.editor.caretModel.moveToOffset(open + if (item.args.isEmpty() && empty) 2 else 1)
                 }
             }
             matches.addElement(element)

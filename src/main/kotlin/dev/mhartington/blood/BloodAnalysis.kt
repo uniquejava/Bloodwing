@@ -114,16 +114,21 @@ internal class BloodAnalysis private constructor(source: CharSequence, private v
         for (i in words.indices) {
             ProgressManager.checkCanceled()
             val token = word(i)
+            // Keywords can be path segments, including the last segment of a namespace.
+            if (word(i - 1) == "." && token.firstOrNull()?.isLetter() == true) continue
             val name = word(i + 1)
             val isPrivate = word(i - 1) == "priv"
             when (token) {
                 "namespace" -> {
-                    namespace = typeAt(i + 1).ifEmpty { "<incomplete at $i>" }
+                    namespace = typeAt(i + 1).replace("r#", "").ifEmpty { "<incomplete at $i>" }
                     sections[i] = namespace
                     bodies.clear()
                 }
                 "{" -> bodies.addLast(i)
                 "}" -> bodies.removeLastOrNull()
+                "const" -> if (bodies.isEmpty() && word(i + 2) == ":") {
+                    add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, type = typeAt(i + 3)))
+                }
                 "service", "layer", "bundle" -> if (i in declarationHeads && bodies.isEmpty()) {
                     if (token != "layer") {
                         val kind = if (token == "service") Kind.SERVICE else Kind.BUNDLE
@@ -161,7 +166,8 @@ internal class BloodAnalysis private constructor(source: CharSequence, private v
         var i = from
         while (i < words.size) {
             when (word(i)) {
-                "}", ";", "fn", "namespace", "service", "layer" -> return null
+                "}", ";" -> return null
+                "fn", "namespace", "service", "layer" -> if (word(i - 1) != ".") return null
                 "{" -> if (i in effectBraces) i = forEachTopLevel(i + 1) {} else return i
             }
             i++

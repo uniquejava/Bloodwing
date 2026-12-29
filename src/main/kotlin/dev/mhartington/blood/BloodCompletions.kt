@@ -38,9 +38,10 @@ internal class BloodCompletions(private val file: BloodAnalysis, start: Int) {
 
     private fun word(i: Int) = file.word(i)
     private fun BloodSymbol.suggestion() = Suggestion(name, type, args)
+    private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
     fun suggestions(allowFill: Boolean, effectsOnly: Boolean = false): List<Suggestion> {
-        scope.readBindings()
+        scope.scanBindings()
         val types = scope.namespace.types
         val open = file.enclosingDelimiter(caret)
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
@@ -64,7 +65,8 @@ internal class BloodCompletions(private val file: BloodAnalysis, start: Int) {
             return types.values.map { it.suggestion() } + (builtins - types.keys).map { Suggestion(it) }
         }
         initializerFields(allowFill)?.let { return it }
-        val names = (scope.locals() + scope.namespace.globals.values + types.values).map { it.suggestion() }
+        val names = (scope.values() + scope.namespace.globals.values).map { it.suggestion() } +
+            types.values.map { it.suggestion() }
         val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
             setOf("std", "pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
         val items = names + keywords.map { name ->
@@ -117,9 +119,9 @@ internal class BloodCompletions(private val file: BloodAnalysis, start: Int) {
     }
 
     private fun effects(clause: String): List<Suggestion> {
-        val symbols = if (clause == "fails") BloodStd.errors + scope.namespace.types.values
-            else BloodStd.services + scope.namespace.effects
-        return symbols.map { it.suggestion() }
+        val builtins = if (clause == "fails") BloodStd.errors else BloodStd.services
+        val local = if (clause == "fails") scope.namespace.types.values else scope.namespace.effects
+        return builtins.map { it.suggestion() } + local.map { it.suggestion() }
     }
 
     // When inserting a clause before the function body, leave the body's braces alone.

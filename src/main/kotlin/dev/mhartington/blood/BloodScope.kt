@@ -6,7 +6,7 @@ private val unresolved = Regex("""\b[TKVE_]\b""")
 private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
 
 /** A position-dependent query. Locals, including pending initializers, belong to this walk only. */
-internal class BloodScope(private val file: BloodAnalysis, private val caret: Int, private val startsLine: Boolean) {
+internal class BloodScope(private val file: BloodAnalysis, private val caretWord: Int, private val startsLine: Boolean) {
     private val scopes = mutableListOf(mutableMapOf<String, BloodSymbol>())
     private val membersByType = mutableMapOf<String, List<BloodSymbol>>()
     var namespace = file.namespace("")
@@ -14,26 +14,31 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
 
     private fun word(i: Int) = file.word(i)
     private fun base(type: String) = type.substringBefore('<').substringAfterLast('.')
-    fun binding(name: String) = scopes.asReversed().firstNotNullOfOrNull { it[name] }
-    fun locals() = scopes.asReversed().flatMap { it.values }
+    fun binding(name: String) = scopes.asReversed().firstNotNullOfOrNull { it[name] } ?: namespace.constants[name]
+    fun values() = scopes.asReversed().flatMap { it.values } + namespace.constants.values
 
-    fun readBindings(emit: ((Int, String) -> Unit)? = null) {
-        // A new local only shadows the outer name after its initializer.
+    fun scanBindings(emit: ((Int, String) -> Unit)? = null) {
+        // Delay shadowing until the statement ends at the same nesting depth as the binding.
         val pending = mutableMapOf<Int, BloodSymbol>()
-        for (i in 0..caret) {
+        var depth = 0
+        for (i in 0..caretWord) {
             ProgressManager.checkCanceled()
-            val newline = if (i == caret) startsLine else i in file.lineSeparators
+            val newline = if (i == caretWord) startsLine else i in file.lineSeparators
             if (word(i) == ";" || (newline && word(i) != ".")) {
-                pending.remove(scopes.size)?.let { scopes.last()[it.name] = it }
+                pending.remove(depth)?.let { scopes.last()[it.name] = it }
             }
-            if (i == caret) break
+            if (i == caretWord) break
             file.sections[i]?.let {
                 namespace = file.namespace(it)
                 membersByType.clear()
                 scopes.clear()
                 scopes.add(mutableMapOf())
                 pending.clear()
+                depth = 0
             }
+            val change = file.nestingChange(i)
+            if (change < 0) pending.remove(depth)
+            depth = (depth + change).coerceAtLeast(0)
             when (word(i)) {
                 "{" -> {
                     val scope = file.parameters[i].orEmpty().associateByTo(mutableMapOf()) { it.name }
@@ -47,18 +52,16 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
                     }
                     scopes.add(scope)
                 }
-                "}" -> if (scopes.size > 1) {
-                    pending.remove(scopes.size)
-                    scopes.removeLast()
-                }
-                "let", "const" -> if (i + 1 < caret) {
+                "}" -> if (scopes.size > 1) scopes.removeLast()
+                "let", "const" -> if (i + 1 < caretWord) {
+                    if (word(i) == "const" && scopes.size == 1 && word(i + 2) == ":") continue
                     val name = word(i + 1)
                     val type = when (word(i + 2)) {
                         ":" -> file.typeAt(i + 3)
                         "=" -> inferredType(i + 3)
                         else -> ""
                     }
-                    pending[scopes.size] = BloodSymbol(name, type)
+                    pending[depth] = BloodSymbol(name, type)
                     if (emit != null && word(i + 2) == "=" && type.isNotEmpty() && !unresolved.containsMatchIn(type)) {
                         file.bindingEnds[i + 1]?.let { emit(it, type) }
                     }
@@ -81,6 +84,8 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
             chain.addFirst(root)
             root -= 2
         }
+        val std = word(root) == "std" && binding("std") == null
+        if (clause != null && !std) return emptyList()
         var candidates = when {
             word(root) == "]" -> {
                 val open = file.enclosingDelimiter(root)
@@ -91,7 +96,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
                 if (binding(word(root)) != null) return emptyList()
                 instanceMembers(namespace.globals[word(root)]?.type.orEmpty())
             }
-            word(root) == "std" && binding("std") == null -> {
+            std -> {
                 val path = StringBuilder("std")
                 while (chain.isNotEmpty() && word(chain.first() + 1) != "(") {
                     path.append('.').append(word(chain.removeFirst()))
@@ -101,14 +106,18 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
             else -> binding(word(root))?.let { instanceMembers(it.type) } ?: namespace.staticMembers(word(root))
         }
         for (i in chain) {
-            val called = word(i + 1) == "("
-            val member = candidates.find { it.name == word(i) && (it.args != null) == called } ?: return emptyList()
-            candidates = instanceMembers(member.type)
+            candidates = instanceMembers(memberType(candidates, i) ?: return emptyList())
         }
         return candidates
     }
 
     private fun instanceMembers(type: String) = membersByType.getOrPut(type) { namespace.instanceMembers(type) }
+
+    private fun memberType(candidates: List<BloodSymbol>, at: Int): String? {
+        val called = word(at + 1) == "("
+        val member = candidates.singleOrNull { it.name == word(at) && (it.args != null) == called } ?: return null
+        return member.type.substringBefore(" fails ")
+    }
 
     private fun elementIndexClose(open: Int): Int {
         if (word(open) != "[" || open in file.lineSeparators) return -1
@@ -117,7 +126,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
 
     private fun closingDelimiter(open: Int, index: Boolean = false): Int {
         val expected = ArrayDeque<String>()
-        for (i in open + 1 until caret) {
+        for (i in open + 1 until caretWord) {
             when (val token = word(i)) {
                 "[" -> expected.addLast("]")
                 "(" -> expected.addLast(")")
@@ -197,7 +206,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
                 i = closingDelimiter(i + 1) + 1
                 root
             }
-            root in BloodMembers.constructors && (word(i + 1) == "<" || word(i + 3) == "<") -> {
+            (word(i + 1) == "<" || word(i + 3) == "<") && namespace.constructors(root).isNotEmpty() -> {
                 // Both Map<K, V>.new() and Map.new<K, V>() are valid.
                 val beforeDot = word(i + 1) == "<"
                 val open = if (beforeDot) i + 1 else i + 3
@@ -205,15 +214,15 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
                 val dot = if (beforeDot) end else i + 1
                 val call = if (beforeDot) end + 2 else end
                 if (word(end - 1) != ">" || word(dot) != "." || word(call) != "(" ||
-                    BloodMembers.constructors.getValue(root).none { it.name == word(dot + 1) }
+                    namespace.constructors(root).none { it.name == word(dot + 1) }
                 ) return ""
                 i = closingDelimiter(call) + 1
                 root + file.typeText(open, end)
             }
             word(i + 1) == "." && word(i + 3) == "(" -> {
-                val method = namespace.staticMembers(root).find { it.name == word(i + 2) } ?: return ""
+                val result = memberType(namespace.staticMembers(root), i + 2) ?: return ""
                 i = closingDelimiter(i + 3) + 1
-                method.type
+                result
             }
             else -> return ""
         }
@@ -223,12 +232,9 @@ internal class BloodScope(private val file: BloodAnalysis, private val caret: In
                 return if (i in file.lineSeparators || word(i) in listOf(";", "}", "", "end-hole")) type else ""
             }
             val called = word(i + 2) == "("
-            val member = instanceMembers(type).find { it.name == word(i + 1) && (it.args != null) == called }
-                ?: return ""
-            type = member.type.substringBefore(" fails ")
+            type = memberType(instanceMembers(type), i + 1) ?: return ""
             i = if (called) closingDelimiter(i + 2) + 1 else i + 2
         }
         return ""
     }
-
 }

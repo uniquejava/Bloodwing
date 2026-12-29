@@ -67,6 +67,15 @@ class BloodTypeHintsTest : DeclarativeInlayHintsProviderTestCase() {
         }
     """)
 
+    fun testAmbiguousContainerDoesNotFallBackToBuiltInConstructors() = checkHints("""
+        struct Vec { qty: u64 }
+        struct Vec { qty: str }
+        fn f() {
+            let a = Vec.new<str>()
+            let b = Vec<str>.new()
+        }
+    """)
+
     fun testSettingsAndEditor() {
         val provider = InlayHintsProviderExtensionBean.EP.extensionList.single { it.language == "Blood" }
         assertEquals(InlayGroup.TYPES_GROUP, provider.group)
