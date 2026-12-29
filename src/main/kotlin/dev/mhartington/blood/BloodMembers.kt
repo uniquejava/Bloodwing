@@ -1,30 +1,8 @@
 package dev.mhartington.blood
 
-internal sealed interface Snippet {
-    data object EffectKeyword : Snippet
-    data object EffectValue : Snippet
-    data object Main : Snippet
-}
-
-internal enum class Output(val beforeMessage: String, val afterMessage: String) : Snippet {
-    LINE("std.sys.Stdio.write_out(\"", "\\n\")?"),
-    TEXT("std.sys.Stdio.write_out(\"", "\")?"),
-    ERROR("std.sys.Stdio.eprintln(\"", "\")"),
-}
-
-/** Null args denotes a value, empty args a call with no explicit parameters. */
-internal data class Suggestion(
-    val name: String,
-    val type: String = "",
-    val args: String? = null,
-    val initializerField: Boolean = false,
-    val fillFields: List<String> = emptyList(),
-    val snippet: Snippet? = null,
-)
-
 // Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.
 internal object BloodMembers {
-    private fun call(name: String, type: String = "", args: String = "") = Suggestion(name, type, args)
+    private fun call(name: String, type: String = "", args: String = "") = BloodSymbol(name, type, args)
     private val sized = listOf(call("len", "u64"), call("is_empty", "bool"))
     private val collection = sized + call("clear")
 
@@ -57,7 +35,7 @@ internal object BloodMembers {
 
     private val placeholder = Regex("""\b[TKV]\b""")
 
-    fun instanceMethods(owner: String, type: String): List<Suggestion> {
+    fun instanceMethods(owner: String, type: String): List<BloodSymbol> {
         val methods = instances[owner] ?: return emptyList()
         val parameters = when (owner) {
             "Vec", "Set" -> listOf("T")

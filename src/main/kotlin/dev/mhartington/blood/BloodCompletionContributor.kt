@@ -32,7 +32,9 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
         val effectsOnly = start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
-        for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
+        val file = parameters.originalFile
+        val analysis = BloodAnalysis.current(parameters.editor.document, file.virtualFile?.url ?: file.name)
+        for (item in BloodCompletions(analysis, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
             if (item.snippet == Snippet.Main) {

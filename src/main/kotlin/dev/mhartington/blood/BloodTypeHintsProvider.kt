@@ -12,9 +12,10 @@ import com.intellij.psi.PsiFile
 class BloodTypeHintsProvider : InlayHintsProvider, DumbAware {
     override fun createCollector(file: PsiFile, editor: Editor) = object : OwnBypassCollector {
         override fun collectHintsForFile(file: PsiFile, sink: InlayTreeSink) {
-            val source = file.viewProvider.contents
-            if ("let" !in source) return
-            BloodCompletions(source, source.length).collectTypeHints { offset, type ->
+            val document = editor.document
+            if ("let" !in document.immutableCharSequence) return
+            val analysis = BloodAnalysis.current(document, file.virtualFile?.url ?: file.name)
+            BloodScope(analysis, analysis.words.size, startsLine = false).readBindings { offset, type ->
                 sink.addPresentation(InlineInlayPosition(offset, relatedToPrevious = true), hintFormat = HintFormat.default) {
                     text(": $type")
                 }

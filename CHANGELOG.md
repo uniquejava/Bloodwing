@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Complete service operations such as `Prices.cents` with the declared signature. Layer implementations no longer appear as free functions.
 - Download the installable Bloodwing ZIP from GitHub Releases after a version tag passes the build checks.
 - Complete `main` at file scope to create an entry point with an indented body. Inside a function, use `sout` (or `p`) to print a line, `soutn` to omit the newline, or `serr` to print a line to stderr.
 - Complete common `std.` paths and choose services in `needs` or error types in `fails`.
@@ -21,6 +22,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
+- Completion and local type hints now resolve same-file names in the current namespace and scope, including when you reopen a namespace later in the file.
 - Bloodwing has a new wing logo in the plugin manager. Files keep the Blood droplet icon.
 - Only packages listed in `workspace.blood` share a language server. Other packages inside the workspace directory start their own server on first use, restoring diagnostics, hover and navigation.
 - Standalone Blood files without a parent `package.blood` keep syntax highlighting and local completion without starting `blood lsp`.

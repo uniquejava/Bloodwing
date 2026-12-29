@@ -42,6 +42,7 @@
 ```
 
 `runIde` 会在沙盒 IDE 中打开示例项目。可以从[代码补全](test-project/src/shop.blood)和[编辑操作](test-project/src/editing.blood)两个示例开始。
+在 `shop.blood` 里对比 `Line.total` 和 `shop.invoice.units` 中 `qty` 的类型提示。删掉 `Prices.cents(l.sku)` 中的 `.cents`，重新输入点号查看服务签名，按 Tab 接受后应保留原有实参。
 
 ## 发布
 

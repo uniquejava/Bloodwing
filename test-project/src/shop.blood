@@ -33,11 +33,40 @@ pub fn Line.new(move sku: str, qty: u64) -> Line fails { TooMany } {
 }
 
 pub fn Line.total(l: Line) -> u64 needs { Prices } {
-    Prices.cents(l.sku) * l.qty
+    // Delete .cents and retype the dot. Accept cents(sku: str) with Tab.
+    // The caret goes before l.sku. Both price and qty have a u64 hint.
+    // On a blank line, Basic Completion should omit the bare name cents.
+    let price = Prices.cents(l.sku)
+    let qty = l.qty
+    price * qty
 }
+
+namespace shop.invoice
+
+priv struct Line {
+    qty: str
+    amount: u64
+}
+
+priv fn units(line: Line) -> str {
+    // Retype the dot after line. Expect qty and amount. The qty hint here is str.
+    // Even with Editor → Inlay Hints → Types → Blood off, qty. offers trim().
+    let qty = line.qty
+    qty.trim()
+}
+
+test "invoice quantities use the printed label" {
+    // Empty the braces, choose Fill required fields and use Tab to move from qty to amount.
+    let invoice = Line { qty: " 02 ", amount: 900 }
+    assert units(invoice) == "02"
+    assert invoice.amount == 900
+}
+
+namespace shop
 
 pub fn total(lines: Vec<Line>) -> u64 needs { Prices } {
     let sum: u64 = 0
+    // Back in shop, l. offers sku, qty, status and total(). It should omit amount.
     for l in lines { sum += l.total() }
     sum
 }

@@ -3,21 +3,69 @@ package dev.mhartington.blood
 import com.intellij.codeInsight.hints.InlayGroup
 import com.intellij.codeInsight.hints.declarative.DeclarativeInlayHintsSettings
 import com.intellij.codeInsight.hints.declarative.InlayHintsProviderExtensionBean
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.testFramework.utils.inlays.declarative.DeclarativeInlayHintsProviderTestCase
 
-class BloodTypeHintsTest : BasePlatformTestCase() {
+class BloodTypeHintsTest : DeclarativeInlayHintsProviderTestCase() {
     private fun checkHints(marked: String) {
-        val expected = mutableListOf<Pair<Int, String>>()
-        var removed = 0
-        val code = Regex("«([^»]+)»").replace(marked) {
-            expected.add(it.range.first - removed to it.groupValues[1])
-            removed += it.value.length
-            ""
-        }
-        val actual = mutableListOf<Pair<Int, String>>()
-        BloodCompletions(code, code.length).collectTypeHints { offset, type -> actual.add(offset to type) }
-        assertEquals(expected, actual)
+        val expected = if ('«' in marked) marked.replace("«", "/*<# : ").replace("»", " #>*/")
+            else "// NO_HINTS\n$marked"
+        doTestProvider("shop.blood", expected, BloodTypeHintsProvider(), testMode = ProviderTestMode.SIMPLE)
     }
+
+    fun testLineHintsFollowEachUse() = checkHints("""
+        namespace shop
+        fn read(line: Line) { let qty«u64» = line.qty }
+        namespace shop.invoice
+        struct Line { qty: str, amount: u64 }
+        fn read(line: Line) {
+            let qty«str» = line.qty
+            let size«u64» = qty.trim().len()
+        }
+        namespace shop
+        struct Line { qty: u64 }
+        fn again(line: Line) { let qty«u64» = line.qty }
+    """)
+
+    fun testServiceResultAndShadowing() = checkHints("""
+        namespace shop
+        priv fn cents(count: u64) -> str {}
+        fn price() needs { Prices } {
+            let result«u64» = Prices.cents("tea")
+            let label«str» = cents(7)
+            if true {
+                let Prices«str» = "local"
+                let local«str» = Prices.trim()
+                let unknown = Prices.cents("tea")
+            }
+            let restored«u64» = Prices.cents("tea")
+            let unfinished = Prices.cents(
+        }
+        service Prices default Prices.Fixed { fn cents(sku: str) -> u64; }
+        layer Prices.Fixed: Prices { fn cents(item: str) -> u64 { item.len() } }
+        namespace shop.invoice
+        service Prices { fn cents(count: u64) -> str; }
+        fn quote() needs { Prices } {
+            let result«str» = Prices.cents(2)
+            let unknown = cents(2)
+            let incomplete = Prices.cents(2
+        }
+    """)
+
+    fun testAmbiguousDeclarationsHaveNoInferredResult() = checkHints("""
+        struct Line { qty: u64 }
+        struct Line { qty: str }
+        service Prices { fn cents(sku: str) -> u64; }
+        service Prices { fn cents(sku: str) -> str; }
+        fn price() -> u64 {}
+        fn price() -> str {}
+        fn f(line: Line) needs { Prices } {
+            let a = line.qty
+            let b = Prices.cents("tea")
+            let c = price()
+            let d = Line { qty: 1 }
+        }
+    """)
 
     fun testSettingsAndEditor() {
         val provider = InlayHintsProviderExtensionBean.EP.extensionList.single { it.language == "Blood" }
@@ -37,6 +85,41 @@ class BloodTypeHintsTest : BasePlatformTestCase() {
             settings.setProviderEnabled(provider.requiredProviderId(), false)
             myFixture.type(" ")
             assertEmpty(offsets())
+        } finally {
+            settings.loadState(saved)
+        }
+    }
+
+    fun testCompletionFollowsUnsavedQuantityEditsWithHintsOff() {
+        val code = """
+            namespace shop
+            struct Line { qty: u64 }
+            namespace shop.invoice
+            fn show(line: Line) {
+                let qty = line.qty
+                qty.<caret>
+            }
+            struct Line { qty: str, amount: u64 }
+        """.trimIndent()
+        myFixture.configureByText("shop.blood", code)
+        val editor = myFixture.editor
+        val caret = editor.caretModel.offset
+        val settings = DeclarativeInlayHintsSettings.getInstance()
+        val saved = DeclarativeInlayHintsSettings.HintsState().apply { copyFrom(settings.state) }
+        try {
+            val provider = InlayHintsProviderExtensionBean.EP.extensionList.single { it.language == "Blood" }
+            settings.setProviderEnabled(provider.requiredProviderId(), false)
+            myFixture.doHighlighting()
+            assertEmpty(editor.inlayModel.getInlineElementsInRange(0, editor.document.textLength))
+            assertContainsElements(myFixture.completeBasic().map { it.lookupString }, "trim", "len")
+            myFixture.performEditorAction(IdeActions.ACTION_EDITOR_ESCAPE)
+            val type = editor.document.text.lastIndexOf("str,")
+            editor.caretModel.moveToOffset(type)
+            editor.selectionModel.setSelection(type, type + 3)
+            myFixture.type("u64")
+            editor.caretModel.moveToOffset(caret)
+            assertDoesntContain(myFixture.completeBasic().orEmpty().map { it.lookupString }, "trim", "len")
+            myFixture.checkResult(code.replace("str,", "u64,"))
         } finally {
             settings.loadState(saved)
         }

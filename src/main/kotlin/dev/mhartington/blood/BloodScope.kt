@@ -1,0 +1,234 @@
+package dev.mhartington.blood
+
+import com.intellij.openapi.progress.ProgressManager
+
+private val unresolved = Regex("""\b[TKVE_]\b""")
+private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
+
+/** A position-dependent query. Locals, including pending initializers, belong to this walk only. */
+internal class BloodScope(private val file: BloodAnalysis, private val caret: Int, private val startsLine: Boolean) {
+    private val scopes = mutableListOf(mutableMapOf<String, BloodSymbol>())
+    private val membersByType = mutableMapOf<String, List<BloodSymbol>>()
+    var namespace = file.namespace("")
+        private set
+
+    private fun word(i: Int) = file.word(i)
+    private fun base(type: String) = type.substringBefore('<').substringAfterLast('.')
+    fun binding(name: String) = scopes.asReversed().firstNotNullOfOrNull { it[name] }
+    fun locals() = scopes.asReversed().flatMap { it.values }
+
+    fun readBindings(emit: ((Int, String) -> Unit)? = null) {
+        // A new local only shadows the outer name after its initializer.
+        val pending = mutableMapOf<Int, BloodSymbol>()
+        for (i in 0..caret) {
+            ProgressManager.checkCanceled()
+            val newline = if (i == caret) startsLine else i in file.lineSeparators
+            if (word(i) == ";" || (newline && word(i) != ".")) {
+                pending.remove(scopes.size)?.let { scopes.last()[it.name] = it }
+            }
+            if (i == caret) break
+            file.sections[i]?.let {
+                namespace = file.namespace(it)
+                membersByType.clear()
+                scopes.clear()
+                scopes.add(mutableMapOf())
+                pending.clear()
+            }
+            when (word(i)) {
+                "{" -> {
+                    val scope = file.parameters[i].orEmpty().associateByTo(mutableMapOf()) { it.name }
+                    // for element in [mut] collection {
+                    val loop = i - if (word(i - 2) == "mut") 5 else 4
+                    if (word(loop) == "for" && word(loop + 2) == "in") {
+                        val type = binding(word(i - 1))?.type.orEmpty()
+                        val element = if (base(type) in setOf("Vec", "Set")) type.substringAfter('<', "").removeSuffix(">") else ""
+                        val name = word(loop + 1)
+                        scope[name] = BloodSymbol(name, element)
+                    }
+                    scopes.add(scope)
+                }
+                "}" -> if (scopes.size > 1) {
+                    pending.remove(scopes.size)
+                    scopes.removeLast()
+                }
+                "let", "const" -> if (i + 1 < caret) {
+                    val name = word(i + 1)
+                    val type = when (word(i + 2)) {
+                        ":" -> file.typeAt(i + 3)
+                        "=" -> inferredType(i + 3)
+                        else -> ""
+                    }
+                    pending[scopes.size] = BloodSymbol(name, type)
+                    if (emit != null && word(i + 2) == "=" && type.isNotEmpty() && !unresolved.containsMatchIn(type)) {
+                        file.bindingEnds[i + 1]?.let { emit(it, type) }
+                    }
+                }
+            }
+        }
+    }
+
+    // Walk back over complete calls, then resolve each field or call from left to right.
+    fun members(end: Int, clause: String?): List<BloodSymbol> {
+        val chain = ArrayDeque<Int>()
+        var root = end
+        while (true) {
+            if (word(root) == ")") {
+                val open = file.enclosingDelimiter(root)
+                if (word(open) != "(" || closingDelimiter(open) != root) return emptyList()
+                root = open - 1
+            }
+            if (word(root - 1) != ".") break
+            chain.addFirst(root)
+            root -= 2
+        }
+        var candidates = when {
+            word(root) == "]" -> {
+                val open = file.enclosingDelimiter(root)
+                if (word(open - 2) == "." || elementIndexClose(open) != root) return emptyList()
+                instanceMembers(indexedType(open - 1))
+            }
+            word(root + 1) == "(" -> {
+                if (binding(word(root)) != null) return emptyList()
+                instanceMembers(namespace.globals[word(root)]?.type.orEmpty())
+            }
+            word(root) == "std" && binding("std") == null -> {
+                val path = StringBuilder("std")
+                while (chain.isNotEmpty() && word(chain.first() + 1) != "(") {
+                    path.append('.').append(word(chain.removeFirst()))
+                }
+                BloodStd.members(path.toString(), clause)
+            }
+            else -> binding(word(root))?.let { instanceMembers(it.type) } ?: namespace.staticMembers(word(root))
+        }
+        for (i in chain) {
+            val called = word(i + 1) == "("
+            val member = candidates.find { it.name == word(i) && (it.args != null) == called } ?: return emptyList()
+            candidates = instanceMembers(member.type)
+        }
+        return candidates
+    }
+
+    private fun instanceMembers(type: String) = membersByType.getOrPut(type) { namespace.instanceMembers(type) }
+
+    private fun elementIndexClose(open: Int): Int {
+        if (word(open) != "[" || open in file.lineSeparators) return -1
+        return closingDelimiter(open, index = true)
+    }
+
+    private fun closingDelimiter(open: Int, index: Boolean = false): Int {
+        val expected = ArrayDeque<String>()
+        for (i in open + 1 until caret) {
+            when (val token = word(i)) {
+                "[" -> expected.addLast("]")
+                "(" -> expected.addLast(")")
+                "{" -> expected.addLast("}")
+                "\${" -> expected.addLast("end-hole")
+                "]", ")", "}", "end-hole" -> {
+                    if (expected.isEmpty()) {
+                        val valid = when {
+                            index -> token == "]" && i > open + 1
+                            word(open) == "{" -> token == "}"
+                            else -> token == ")"
+                        }
+                        return if (valid) i else -1
+                    }
+                    if (expected.removeLast() != token) return -1
+                }
+                // Ranges select slices. Commas in a nested call are fine.
+                "..", "..=", "...", "," -> if (index && expected.isEmpty()) return -1
+                ";", "fn", "let" -> if (expected.isEmpty()) return -1
+            }
+        }
+        return -1
+    }
+
+    private fun indexedType(receiver: Int): String {
+        val type = binding(word(receiver))?.type ?: return ""
+        if (type.substringBefore('<') !in listOf("Vec", "std.Vec") || !type.endsWith(">")) return ""
+        val element = type.substringAfter('<').dropLast(1).removePrefix("view ")
+        return element.takeIf { isLocalOrStandard(it) }.orEmpty()
+    }
+
+    // A qualified type may be unrelated to a same-named struct in this file.
+    private fun isLocalOrStandard(type: String): Boolean {
+        val owner = type.substringBefore('<')
+        return '.' !in owner || owner.removePrefix("std.") in BloodMembers.instances
+    }
+
+    // Resolve the entire initializer. A known prefix alone (e.g. name in name.len()) is insufficient.
+    private fun inferredType(start: Int): String {
+        var i = start
+        val root = word(i)
+        val stringEnd = file.stringEnds[i]
+        val local = binding(root)
+        var type = when {
+            stringEnd != null -> {
+                i = stringEnd + 1
+                "str"
+            }
+            root == "true" || root == "false" -> {
+                i++
+                "bool"
+            }
+            root.firstOrNull()?.isDigit() == true || root == "-" -> {
+                if (root == "-") i++
+                val (number, suffix) = numericLiteral.matchEntire(word(i++))?.destructured ?: return ""
+                when {
+                    suffix in BloodWords.SCALARS -> suffix
+                    '.' in number || (!number.startsWith("0x", true) && 'e' in number.lowercase()) -> "f64"
+                    root == "-" -> "i64"
+                    else -> "u64"
+                }
+            }
+            word(i + 1) == "[" && i + 1 !in file.lineSeparators -> {
+                i = elementIndexClose(i + 1) + 1
+                if (i == 0) return ""
+                indexedType(start)
+            }
+            local != null -> {
+                i++
+                local.type
+            }
+            word(i + 1) == "(" && root in namespace.globals -> {
+                i = closingDelimiter(i + 1) + 1
+                namespace.globals.getValue(root).type
+            }
+            word(i + 1) == "{" && root in namespace.fields -> {
+                i = closingDelimiter(i + 1) + 1
+                root
+            }
+            root in BloodMembers.constructors && (word(i + 1) == "<" || word(i + 3) == "<") -> {
+                // Both Map<K, V>.new() and Map.new<K, V>() are valid.
+                val beforeDot = word(i + 1) == "<"
+                val open = if (beforeDot) i + 1 else i + 3
+                val end = file.typeArgumentsEnd(open)
+                val dot = if (beforeDot) end else i + 1
+                val call = if (beforeDot) end + 2 else end
+                if (word(end - 1) != ">" || word(dot) != "." || word(call) != "(" ||
+                    BloodMembers.constructors.getValue(root).none { it.name == word(dot + 1) }
+                ) return ""
+                i = closingDelimiter(call) + 1
+                root + file.typeText(open, end)
+            }
+            word(i + 1) == "." && word(i + 3) == "(" -> {
+                val method = namespace.staticMembers(root).find { it.name == word(i + 2) } ?: return ""
+                i = closingDelimiter(i + 3) + 1
+                method.type
+            }
+            else -> return ""
+        }
+        while (i > 0 && type.isNotEmpty()) {
+            if (word(i) == "?") i++
+            if (word(i) != ".") {
+                return if (i in file.lineSeparators || word(i) in listOf(";", "}", "", "end-hole")) type else ""
+            }
+            val called = word(i + 2) == "("
+            val member = instanceMembers(type).find { it.name == word(i + 1) && (it.args != null) == called }
+                ?: return ""
+            type = member.type.substringBefore(" fails ")
+            i = if (called) closingDelimiter(i + 2) + 1 else i + 2
+        }
+        return ""
+    }
+
+}

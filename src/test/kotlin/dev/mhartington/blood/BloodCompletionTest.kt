@@ -6,6 +6,11 @@ import com.intellij.codeInsight.template.impl.TemplateManagerImpl
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
 
+private const val prices = "pub service Prices default Prices.Fixed { fn cents(sku: str) -> u64; }\n"
+private const val layers = "pub layer Prices.Fixed: Prices { fn cents(item: str) -> u64 { item.len() } }\n" +
+    "pub layer Prices.Wrap: Prices needs { Prices } { fn cents(key: str) -> u64 { Prices.cents(key) } }\n"
+private const val otherPrices = "namespace shop.invoice\nservice Prices { fn print() -> str; }\n"
+
 class BloodCompletionTest : BasePlatformTestCase() {
     private val student = "struct Student { name: str, score: u64 = 0 }\n"
 
@@ -83,6 +88,22 @@ class BloodCompletionTest : BasePlatformTestCase() {
     private val required = "struct Student { name: str, score: u64, active: bool = true }\nfn f(name: str) { Student { "
     private val fill = "Fill required fields"
 
+    fun testLineFieldsFollowTheNamespaceAtTheCaret() {
+        val shop = "namespace shop\nstruct Line { qty: u64 }\n"
+        val invoice = "namespace shop.invoice\nstruct Line { qty: str, amount: u64 }\nstruct Receipt {}\n"
+        val use = "fn read(line: Line) { line.<caret> }\n"
+        for (code in listOf(shop + use + invoice, invoice + shop + use,
+            "namespace shop\n" + use + invoice + shop, shop + invoice + "namespace shop\n" + use)) {
+            assertEquals(setOf("qty"), names(code))
+            assertEquals(setOf("qty", fill), names(code.replace("line.<caret>", "Line { <caret> }")))
+            val types = names(code.replace("line.<caret>", "let x: <caret>"))
+            assertContainsElements(types, "Line")
+            assertDoesntContain(types, "Receipt")
+        }
+        assertEquals(setOf("qty", "amount"), names(invoice + use + shop))
+        assertEquals(setOf("qty", "amount", fill), names(invoice + "fn f() { Line { <caret> } }\n" + shop))
+    }
+
     fun testFillRequiredFieldsWithTab() {
         TemplateManagerImpl.setTemplateTesting(testRootDisposable)
         val code = required + "<caret> } }"
@@ -91,6 +112,17 @@ class BloodCompletionTest : BasePlatformTestCase() {
         myFixture.checkResult(required + "name: name, score: <caret> } }")
         myFixture.type("42\t")
         myFixture.checkResult(required + "name: name, score: 42<caret> } }")
+    }
+
+    fun testInvoiceTemplateUsesOnlyInvoiceFieldsInOrder() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = "namespace shop.invoice\nfn f() { Line { <caret> } }\n" +
+            "struct Line { qty: str, amount: u64 }\nnamespace shop\nstruct Line { qty: u64 }"
+        complete(code, fill, code.replace("<caret>", "qty: <caret>, amount: "))
+        myFixture.type("\"2\"\t")
+        myFixture.checkResult(code.replace("<caret>", "qty: \"2\", amount: <caret>"))
+        myFixture.type("900\t")
+        myFixture.checkResult(code.replace("<caret>", "qty: \"2\", amount: 900<caret>"))
     }
 
     fun testCreateStudentAndReadName() {
@@ -333,6 +365,80 @@ class BloodCompletionTest : BasePlatformTestCase() {
     private fun names(code: String): Set<String> {
         myFixture.configureByText("main.blood", code)
         return myFixture.completeBasic().orEmpty().map { it.lookupString }.toSet()
+    }
+
+    fun testServiceAndFreeFunctionHaveIndependentSignatures() {
+        val header = "namespace shop\n$prices$layers"
+        val call = "fn price() needs { Prices } { <caret> }\n"
+        val other = otherPrices + "fn cents(flag: bool) -> bool {}\n"
+        assertDoesntContain(names(header + call + other), "cents", "print")
+        val code = "namespace shop\npriv fn cents(count: u64) -> str {}\n" + header + call + other
+        for ((prefix, signature) in listOf("" to ("(count: u64)" to "str"), "Prices." to ("(sku: str)" to "u64"))) {
+            myFixture.configureByText("shop.blood", code.replace("<caret>", "$prefix<caret>"))
+            val items = myFixture.completeBasic()
+            if (prefix.isNotEmpty()) assertEquals(listOf("cents"), items.map { it.lookupString })
+            val display = LookupElementPresentation()
+            items.single { it.lookupString == "cents" }.renderElement(display)
+            assertEquals(signature, display.tailText to display.typeText)
+        }
+        for (body in listOf("// Prices.<caret>\n", "\"Prices.<caret>\"")) {
+            assertDoesntContain(names(header + call.replace("<caret>", body)), "cents")
+        }
+        val hole = code.replace("<caret>", "\"\${Prices.ce<caret>(\"tea\")}\"")
+        complete(hole, "cents", hole.replace("ce<caret>(", "cents(<caret>"))
+    }
+
+    fun testAmbiguousAndUnfinishedReceiversDoNotBorrowFields() {
+        val shop = "namespace shop\nstruct Line { qty: u64 }\n"
+        val conflict = shop + "namespace shop\nstruct Line { amount: str }\n"
+        for (code in listOf(
+            conflict + "fn f(x: Line) { x.<caret> }",
+            conflict + "fn f() { Line { <caret> } }",
+            shop + "fn f(x: remote.Line) { x.<caret> }",
+            shop + "fn f(x: Line<) { x.<caret> }",
+            shop + "fn f() { let x = Line { qty: 2\n x.<caret> }",
+            shop + "fn f() { let x = other.Line { qty: 2 }\n x.<caret> }",
+            shop + "fn f() { let x = Line { qty: 2 }\n let y = x.\n y.<caret> }",
+        )) {
+            assertDoesntContain(names(code), "qty", "amount", fill)
+        }
+    }
+
+    fun testNamespaceAppliesToMethodsAndEffectLists() {
+        val code = """
+            namespace shop
+            fn f(line: Line) needs { Prices } { line.<caret> }
+            namespace shop.invoice
+            service Prices { fn print() -> str; }
+            service Invoice {}
+            bundle Billing = { Invoice }
+            struct Line { amount: str }
+            fn Line.print(line: Line) -> str {}
+            namespace shop
+            struct Line { qty: u64 }
+            fn Line.total(line: Line) -> u64 {}
+            service Prices { fn cents(sku: str) -> u64; }
+            bundle Cart = { Prices }
+        """.trimIndent()
+        assertEquals(setOf("qty", "total"), names(code))
+        assertEquals(setOf("total"), names(code.replace("line.", "Line.")))
+        myFixture.configureByText("shop.blood", code.replace("Prices } { line.<caret>", "<caret> } {"))
+        val services = myFixture.completeBasic().map { it.lookupString }
+        assertEquals(1, services.count { it == "Prices" })
+        assertContainsElements(services, "Cart", "std.sys.Stdio")
+        assertDoesntContain(services, "Billing", "Invoice", "Line")
+    }
+
+    fun testBindingsShadowOnlyAfterTheirInitializerAndInsideTheirBlock() {
+        val header = prices + "struct Line { qty: str }\nfn f(line: Line) needs { Prices } { "
+        val local = "if true { let line = line.qty\nlet Prices = line\n"
+        assertEquals(setOf("qty"), names(header + "if true { let line = line.<caret> } }"))
+        assertContainsElements(names(header + local + "Prices.<caret> } }"), "trim", "len")
+        assertDoesntContain(names(header + local + "Prices.<caret> } }"), "cents")
+        assertEquals(setOf("cents"), names(header + local + "} Prices.<caret> }"))
+        assertEquals(setOf("qty"), names(header + local + "} line.<caret> }"))
+        assertEquals(setOf("qty"), names(prices + "struct Line { qty: str }\nfn f(Prices: Line) { Prices.<caret> }"))
+        assertEquals(setOf("cents"), names(header + "let Prices = Prices.<caret> }"))
     }
 
     fun testMethodReceiver() {
@@ -591,6 +697,22 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testServicePopupShowsOnlyDeclaredOperationAndKeepsArguments() {
+        val call = "fn price() needs { Prices } { let result = Prices<caret>"
+        for ((accept, suffix) in listOf("\n" to "", "\t" to "(\"tea\")")) {
+            val code = "namespace shop\n$call$suffix }\n$layers$prices$otherPrices"
+            myFixture.configureByText("shop.blood", code)
+            type(".")
+            assertEquals(listOf("cents"), lookup.items.map { it.lookupString })
+            val display = LookupElementPresentation()
+            lookup.items.single().renderElement(display)
+            assertEquals("(sku: str)", display.tailText)
+            assertEquals("u64", display.typeText)
+            type(accept)
+            myFixture.checkResult(code.replace("<caret>$suffix", ".cents(<caret>" + suffix.ifEmpty { "()" }.drop(1)))
+        }
+    }
+
     private val entry = "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    "
 
     fun testMainPopupBetweenDeclarations() {

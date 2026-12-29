@@ -42,6 +42,7 @@ If no release is available yet, build from the project root with JDK 21 and sele
 ```
 
 `runIde` opens the sample project in a sandbox IDE. Try the [completion](test-project/src/shop.blood) and [editing](test-project/src/editing.blood) examples.
+In `shop.blood`, compare the `qty` hints in `Line.total` and `shop.invoice.units`. Delete `.cents` from `Prices.cents(l.sku)`, retype the dot to see the service signature and press Tab to keep the argument.
 
 ## Releasing
 

@@ -1,0 +1,274 @@
+package dev.mhartington.blood
+
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.util.Key
+import com.intellij.psi.TokenType
+import dev.mhartington.blood.BloodDeclaration.Kind
+
+internal val effectClauses = setOf("needs", "fails")
+private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
+
+/** Lex and collect declarations once per editor revision. No caret or project state is shared. */
+internal class BloodAnalysis private constructor(source: CharSequence, private val origin: String) {
+    private val starts = mutableListOf<Int>()
+    val words = mutableListOf<String>()
+    val bindingEnds = mutableMapOf<Int, Int>()
+    val stringEnds = mutableMapOf<Int, Int>()
+    val lineSeparators = mutableMapOf<Int, Int>()
+    val effectBraces = mutableSetOf<Int>()
+    val declarationHeads = mutableSetOf<Int>()
+    val declarationColons = mutableSetOf<Int>()
+    val signatures = mutableSetOf<Int>()
+    val parameters = mutableMapOf<Int, List<BloodSymbol>>()
+    val sections = mutableMapOf<Int, String>()
+
+    init {
+        val lexer = BloodLexer()
+        lexer.start(source)
+        val strings = ArrayDeque<Int>()
+        var canEndValue = false
+        while (true) {
+            val kind = lexer.tokenType ?: break
+            ProgressManager.checkCanceled()
+            if (kind == TokenType.WHITE_SPACE && canEndValue) {
+                val newline = lexer.tokenText.indexOf('\n')
+                if (newline >= 0) {
+                    lineSeparators.putIfAbsent(words.size, lexer.tokenStart + newline)
+                }
+            } else if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
+                starts.add(lexer.tokenStart)
+                val text = lexer.tokenText
+                if (kind == BloodTokenTypes.KEYWORD) {
+                    if (text in declarationKeywords) declarationHeads.add(words.size)
+                    if (text in effectClauses) effectBraces.add(words.size + 1)
+                }
+                canEndValue = when (kind) {
+                    BloodTokenTypes.COLON, BloodTokenTypes.DOT -> false
+                    BloodTokenTypes.OPERATOR -> text == "?"
+                    BloodTokenTypes.KEYWORD -> text == "true" || text == "false" || text == "self"
+                    else -> true
+                }
+                if (words.lastOrNull() == "let" && text !in BloodWords.RESERVED &&
+                    (text.first().isLetter() || text.first() == '_')
+                ) bindingEnds[words.size] = lexer.tokenEnd
+                when (kind) {
+                    BloodTokenTypes.STRING_START -> strings.addLast(if (text.startsWith('"')) words.size else -1)
+                    BloodTokenTypes.STRING_END -> {
+                        val open = strings.removeLast()
+                        if (open >= 0) stringEnds[open] = words.size
+                    }
+                    BloodTokenTypes.STRING -> if (strings.isEmpty() && text.startsWith('r')) {
+                        val quote = text.indexOf('"')
+                        if (quote > 0 && text.length > quote * 2 && text.endsWith("\"" + "#".repeat(quote - 1))) {
+                            stringEnds[words.size] = words.size
+                        }
+                    }
+                }
+                // Opaque literals cannot introduce declarations. Interpolation holes still contain real code.
+                when {
+                    BloodTokenTypes.STRINGS.contains(kind) -> words.add("\"")
+                    kind == BloodTokenTypes.INTERPOLATION_END -> words.add("end-hole")
+                    text == ">>" -> {
+                        starts.add(lexer.tokenStart + 1)
+                        words.addAll(listOf(">", ">"))
+                    }
+                    else -> words.add(text)
+                }
+            }
+            lexer.advance()
+        }
+    }
+
+    fun word(i: Int) = words.getOrNull(i).orEmpty()
+
+    fun wordAt(offset: Int) = starts.binarySearch(offset).let { if (it < 0) -it - 1 else it }
+    fun startsAt(i: Int, offset: Int) = starts.getOrNull(i) == offset
+    fun startsLine(i: Int, offset: Int) = (lineSeparators[i] ?: Int.MAX_VALUE) < offset
+
+    val declarations = readDeclarations()
+    private val namespaces = declarations.groupBy { it.namespace }.mapValues { BloodNamespace(it.value) }
+    fun namespace(name: String) = namespaces[name] ?: emptyNamespace
+
+    companion object {
+        private val emptyNamespace = BloodNamespace(emptyList())
+        private data class Revision(val stamp: Long, val file: BloodAnalysis)
+        private val revision = Key.create<Revision>("blood.analysis")
+
+        fun current(document: Document, origin: String): BloodAnalysis {
+            val stamp = document.modificationStamp
+            val cached = document.getUserData(revision)
+            if (cached != null && cached.stamp == stamp && cached.file.origin == origin) return cached.file
+            val file = BloodAnalysis(document.immutableCharSequence, origin)
+            document.putUserData(revision, Revision(stamp, file))
+            return file
+        }
+    }
+
+    private data class Owner(val name: String, val kind: Kind)
+
+    private fun readDeclarations(): List<BloodDeclaration> = buildList {
+        var namespace = ""
+        val bodies = ArrayDeque<Int>()
+        val owners = mutableMapOf<Int, Owner>()
+        for (i in words.indices) {
+            ProgressManager.checkCanceled()
+            val token = word(i)
+            val name = word(i + 1)
+            val isPrivate = word(i - 1) == "priv"
+            when (token) {
+                "namespace" -> {
+                    namespace = typeAt(i + 1).ifEmpty { "<incomplete at $i>" }
+                    sections[i] = namespace
+                    bodies.clear()
+                }
+                "{" -> bodies.addLast(i)
+                "}" -> bodies.removeLastOrNull()
+                "service", "layer", "bundle" -> if (i in declarationHeads && bodies.isEmpty()) {
+                    if (token != "layer") {
+                        val kind = if (token == "service") Kind.SERVICE else Kind.BUNDLE
+                        add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate))
+                    }
+                    if (token != "bundle") {
+                        val kind = if (token == "service") Kind.OPERATION else Kind.IMPLEMENTATION
+                        val open = ownerBody(i + 2) ?: continue
+                        owners[open] = Owner(typeAt(i + 1), kind)
+                    }
+                }
+                "struct", "enum", "type" -> if (bodies.isEmpty()) {
+                    if (token == "type" && (i + 1 in lineSeparators || word(i + 2) != "=")) continue
+                    val initial = name.firstOrNull() ?: continue
+                    if (name in BloodWords.RESERVED || (!initial.isLetter() && initial != '_')) continue
+                    val kind = when (token) {
+                        "struct" -> Kind.STRUCT
+                        "enum" -> Kind.ENUM
+                        else -> Kind.TYPE
+                    }
+                    val fields = if (kind == Kind.STRUCT && word(i + 2) == "{") bindings(i + 3) else emptyList()
+                    add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, fields = fields))
+                }
+                "fn" -> {
+                    val owner = owners[bodies.lastOrNull()]
+                    val function = readFunction(i, namespace, owner, isPrivate) ?: continue
+                    if (bodies.isEmpty() || owner != null) add(function)
+                }
+            }
+        }
+    }
+
+    // A default layer path or an effect list can precede the actual body.
+    private fun ownerBody(from: Int): Int? {
+        var i = from
+        while (i < words.size) {
+            when (word(i)) {
+                "}", ";", "fn", "namespace", "service", "layer" -> return null
+                "{" -> if (i in effectBraces) i = forEachTopLevel(i + 1) {} else return i
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun readFunction(i: Int, namespace: String, owner: Owner?, isPrivate: Boolean): BloodDeclaration? {
+        val method = word(i + 2) == "."
+        val open = i + if (method) 4 else 2
+        if (word(open) != "(") return null
+        val args = bindings(open + 1)
+        var j = forEachTopLevel(open + 1) {}
+        if (word(j) != ")") return null
+        val type = if (word(j + 1) == "->") typeAt(j + 2) else ""
+        val name = word(open - 1)
+        val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
+        val receiver = owner?.name ?: if (method) word(i + 1) else null
+        while (j < words.size && word(j) !in listOf("fn", ";", "}", "namespace")) {
+            if (word(j) == "{") {
+                if (word(j - 1) in effectClauses || word(j - 1) == "requires" || word(j - 1) == "ensures") {
+                    if (word(j - 1) in effectClauses) effectBraces.add(j)
+                    j = forEachTopLevel(j + 1) {}
+                } else {
+                    parameters[j] = args
+                    break
+                }
+            }
+            signatures.add(++j)
+        }
+        return BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args)
+    }
+
+    private fun bindings(from: Int): List<BloodSymbol> = buildList {
+        forEachTopLevel(from) { i ->
+            if (word(i + 1) == ":") {
+                declarationColons.add(i + 1)
+                add(BloodSymbol(word(i), typeAt(i + 2), isPrivate = word(i - 1) == "priv"))
+            } else if (word(i) == "=" && isNotEmpty()) {
+                this[lastIndex] = last().copy(hasDefault = true)
+            }
+        }
+    }
+
+    fun nestingChange(i: Int) = when (word(i)) {
+        "{", "(", "[", "\${" -> 1
+        "}", ")", "]", "end-hole" -> -1
+        else -> 0
+    }
+
+    /** Visit only direct children, including in incomplete lists and nested field defaults. */
+    inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit): Int {
+        var depth = 0
+        for (i in from until words.size) {
+            val change = nestingChange(i)
+            if (depth == 0) {
+                if (change < 0 || word(i) == ";" || (word(i) == "fn" && word(i + 1) != "(")) return i
+                visit(i)
+            }
+            depth += change
+        }
+        return words.size
+    }
+
+    fun enclosingDelimiter(end: Int): Int {
+        var depth = 0
+        var open = end - 1
+        while (open >= 0) {
+            depth -= nestingChange(open)
+            if (depth < 0) break
+            open--
+        }
+        return open
+    }
+
+    fun typeAt(from: Int): String {
+        val first = if (word(from) == "view") from + 1 else from
+        val initial = word(first).firstOrNull() ?: return ""
+        if (!initial.isLetter() && initial != '_') return ""
+        var i = first + 1
+        while (word(i) == "." && i + 1 < words.size) i += 2
+        if (word(i) == "<") {
+            i = typeArgumentsEnd(i)
+            if (word(i - 1) != ">") return ""
+        }
+        return typeText(first, i)
+    }
+
+    fun typeText(from: Int, end: Int) =
+        words.subList(from, end).joinToString("") {
+            when (it) {
+                ",", "view" -> "$it "
+                else -> it
+            }
+        }
+
+    fun typeArgumentsEnd(open: Int): Int {
+        var i = open
+        var depth = 0
+        do {
+            when (word(i)) {
+                "<" -> depth++
+                ">" -> depth--
+                "{", "}", ")", "fn", "let", ":" -> break
+            }
+            i++
+        } while (depth > 0 && i < words.size)
+        return i
+    }
+}

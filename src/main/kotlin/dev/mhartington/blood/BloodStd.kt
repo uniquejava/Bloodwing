@@ -3,25 +3,25 @@ package dev.mhartington.blood
 /** Common public paths from Blood 0.0.26 (blood map --sig std and blood show for service operations). */
 internal object BloodStd {
     private const val IO = "fails { std.sys.IoError }"
-    private fun call(name: String, args: String, type: String = "") = Suggestion(name, type, args)
+    private fun call(name: String, args: String, type: String = "") = BloodSymbol(name, type, args)
 
     val services = listOf(
         "std.sys.Stdio", "std.sys.Fs", "std.sys.Env", "std.sys.Clock", "std.sys.Process", "std.sys.Random",
         "std.sys.Net", "std.sys.Dns", "std.sys.Tty", "std.sys.Poll", "std.sys.Signals", "std.sys.Threads",
         "std.tasks.Tasks", "std.os.Libc", "std.mem.Arena", "std.Log",
-    ).map { Suggestion(it, "service") }
+    ).map { BloodSymbol(it, "service") }
 
     val errors = listOf(
         "std.sys.IoError", "std.sys.Nonzero", "std.NotFound", "std.Malformed", "std.Overflow",
         "std.tasks.Timeout", "std.tasks.Cancelled", "std.json.Bad", "std.os.Errno",
-    ).map { Suggestion(it, "struct") }
+    ).map { BloodSymbol(it, "struct") }
 
     private val symbols = services + errors + listOf(
-        Suggestion("std.Vec", "struct"), Suggestion("std.Map", "struct"), Suggestion("std.Set", "struct"),
-        Suggestion("std.Option", "enum"), Suggestion("std.Result", "enum"), Suggestion("std.sys.Host", "layer"),
-        Suggestion("std.sys.Command", "struct"), Suggestion("std.sys.Output", "struct"),
-        Suggestion("std.time.Duration", "struct"), Suggestion("std.time.Timestamp", "struct"),
-        Suggestion("std.bytes.Bytes", "struct"), Suggestion("std.sys.Stdio.Capture", "layer"),
+        BloodSymbol("std.Vec", "struct"), BloodSymbol("std.Map", "struct"), BloodSymbol("std.Set", "struct"),
+        BloodSymbol("std.Option", "enum"), BloodSymbol("std.Result", "enum"), BloodSymbol("std.sys.Host", "layer"),
+        BloodSymbol("std.sys.Command", "struct"), BloodSymbol("std.sys.Output", "struct"),
+        BloodSymbol("std.time.Duration", "struct"), BloodSymbol("std.time.Timestamp", "struct"),
+        BloodSymbol("std.bytes.Bytes", "struct"), BloodSymbol("std.sys.Stdio.Capture", "layer"),
         call("std.sys.Stdio.write_out", "bytes: [u8]", IO),
         call("std.sys.Stdio.write_out_no_sigpipe", "bytes: [u8]", IO),
         call("std.sys.Stdio.write_out_or_broken_pipe", "bytes: [u8]", "bool $IO"),
@@ -73,8 +73,8 @@ internal object BloodStd {
     )
 
     // Build immediate children once. A service such as Stdio can itself have children.
-    private fun index(entries: List<Suggestion>): Map<String, List<Suggestion>> {
-        val paths = mutableMapOf<String, MutableMap<String, Suggestion>>()
+    private fun index(entries: List<BloodSymbol>): Map<String, List<BloodSymbol>> {
+        val paths = mutableMapOf<String, MutableMap<String, BloodSymbol>>()
         for (entry in entries) {
             var name = entry.name
             while ('.' in name) {
@@ -82,7 +82,7 @@ internal object BloodStd {
                 val child = name.substringAfterLast('.')
                 val members = paths.getOrPut(parent) { linkedMapOf() }
                 if (name == entry.name) members[child] = entry.copy(name = child)
-                else members.putIfAbsent(child, Suggestion(child, "namespace"))
+                else members.putIfAbsent(child, BloodSymbol(child, "namespace"))
                 name = parent
             }
         }
@@ -93,7 +93,7 @@ internal object BloodStd {
     private val needs = index(services)
     private val fails = index(errors)
 
-    fun members(path: String, clause: String?): List<Suggestion> = when (clause) {
+    fun members(path: String, clause: String?): List<BloodSymbol> = when (clause) {
         "needs" -> needs[path]
         "fails" -> fails[path]
         else -> all[path]
