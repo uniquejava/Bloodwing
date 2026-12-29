@@ -1,5 +1,3 @@
-<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-
 <p align="center"><img src="src/main/resources/META-INF/pluginIcon.svg" width="80" height="80" alt="Bloodwing logo"></p>
 
 <h1 align="center">Bloodwing</h1>
@@ -7,6 +5,11 @@
 <p align="center">Code completion, type hints, and formatting for <a href="https://github.com/anomalyco/blood">Blood</a> in JetBrains IDEs.</p>
 
 <p align="center"><a href="https://github.com/uniquejava/Bloodwing/releases/latest">Download</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
+
+<p align="center">
+  <a href="README.md">English</a> |
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
 ![IntelliJ IDEA showing the green Run button beside main, an Item struct with @derive(std.Show), inferred types and sout completions](docs/images/bloodwing.png)
 

@@ -1,5 +1,3 @@
-<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
-
 <p align="center"><img src="src/main/resources/META-INF/pluginIcon.svg" width="80" height="80" alt="Bloodwing 标志"></p>
 
 <h1 align="center">Bloodwing</h1>
@@ -7,6 +5,11 @@
 <p align="center">在 JetBrains IDE 中为 <a href="https://github.com/anomalyco/blood">Blood</a> 提供代码补全、类型提示和格式化。</p>
 
 <p align="center"><a href="https://github.com/uniquejava/Bloodwing/releases/latest">下载插件</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
+
+<p align="center">
+  <a href="README.md">English</a> |
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
 ![IntelliJ IDEA 中 main 左侧的绿色运行按钮、带有 @derive(std.Show) 的 Item 结构体、类型提示和 sout 补全菜单](docs/images/bloodwing.png)
 
