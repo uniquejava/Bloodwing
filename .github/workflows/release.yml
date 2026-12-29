@@ -92,7 +92,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Release $VERSION" gradle.properties CHANGELOG.md
+          git commit -m "chore(release): prepare v$VERSION" gradle.properties CHANGELOG.md
           git tag "v$VERSION"
           # Find out now, not after publishing, if the push would be refused.
           git push --atomic --dry-run origin HEAD:main "v$VERSION"
