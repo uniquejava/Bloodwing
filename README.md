@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="README.md">English</a> |
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.zh-CN.md">简体中文</a> |
+  <a href="README.zht.md">繁體中文</a>
 </p>
 
 ![IntelliJ IDEA showing the green Run button beside main, an Item struct with @derive(std.Show), inferred types and sout completions](docs/images/bloodwing.png)

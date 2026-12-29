@@ -10,7 +10,18 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 - Enable **Keep toolbar selection when running from the gutter** in **Settings → Languages & Frameworks → Blood** to keep **Current File** or a selected configuration. By default, Blood follows the IDE's behavior.
 - Type `@` to complete `derive` or `inline`. Inside `@derive(...)`, choose names such as `Eq` and `std.Show`. Already listed targets are omitted.
 - See the current parameter highlighted as you type or move through nested calls. **View → Parameter Info** also works with automatic popups off. Full signatures include declared return types, `needs` and `fails`.
+- Read the [Traditional Chinese README](https://github.com/uniquejava/Bloodwing/blob/main/README.zht.md) alongside the English and Simplified Chinese editions.
 - Type a leading dot in a return value, typed local initializer or `is` pattern to complete `Option` variants (`Some`, `None`) or `Result` variants (`Ok`, `Err`).
+
+### Changed
+
+- Typing `{` after a known struct name in an initializer now opens completion with **Fill required fields** selected when required fields are missing. Press Tab to accept or type a field name to complete it individually.
+- Local builds and the shared IDEA run configuration now use the plugin version from `gradle.properties`.
+
+## [0.2.0] - 2026-12-29
+
+### Added
+
 - Complete types, fields, functions, methods and services across source files in the same Blood package and namespace. Local type hints and chained calls follow unsaved edits and explicit return types, including after `?`.
 - Complete service operations such as `Prices.cents` with the declared signature. Layer implementations no longer appear as free functions.
 - Download the installable Bloodwing ZIP from GitHub Releases after a version tag passes the build checks.
@@ -28,8 +39,6 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
-- Typing `{` after a known struct name in an initializer now opens completion with **Fill required fields** selected when required fields are missing. Press Tab to accept or type a field name to complete it individually.
-- Local builds and the shared IDEA run configuration now use the plugin version from `gradle.properties`.
 - Cross-file completion and hints respect workspace exclusions, source batches and nested workspaces. An unfinished field value no longer produces a type hint.
 - Completion and local type hints now resolve names in the current namespace and scope, including when you reopen a namespace later in the file.
 - Bloodwing has a new wing logo in the plugin manager. Files keep the Blood droplet icon.

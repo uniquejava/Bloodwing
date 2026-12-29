@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="README.md">English</a> |
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.zh-CN.md">简体中文</a> |
+  <a href="README.zht.md">繁體中文</a>
 </p>
 
 ![IntelliJ IDEA 中 main 左侧的绿色运行按钮、带有 @derive(std.Show) 的 Item 结构体、类型提示和 sout 补全菜单](docs/images/bloodwing.png)
