@@ -1,7 +1,8 @@
 namespace shop
 
 // Right-click here and choose Run Related Tests. Blood 0.0.26 picks two tests from shop_tests.blood.
-// Switch to shop.blood and rerun. Expect the same two. Run Related Tests there picks 8 direct and 5 related.
+// Switch to shop.blood and click Rerun in the Run window. Expect the same two.
+// Right-click in shop.blood and choose Run Related Tests for 8 direct and 5 related tests.
 // Try Run Related Tests in shop_tests.blood for 5 tests, or Run All Package Tests in any of the three for 17.
 
 // In shop_tests.blood, Prices. should offer just cents(sku: str) returning u64.

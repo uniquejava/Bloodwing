@@ -6,6 +6,7 @@ import com.intellij.execution.RunnerAndConfigurationSettings
 import com.intellij.execution.actions.ConfigurationContext
 import com.intellij.execution.actions.ExecutorAction
 import com.intellij.execution.actions.RunCurrentFileExecutorAction
+import com.intellij.execution.configurations.ConfigurationTypeUtil
 import com.intellij.execution.configurations.RunProfile
 import com.intellij.execution.configurations.RunnerSettings
 import com.intellij.execution.configurations.RuntimeConfigurationError
@@ -113,7 +114,10 @@ class BloodRunTest : BasePlatformTestCase() {
             val saved = manager.createConfiguration("Shop tests", main.factory).configuration as BloodRunConfiguration
             saved.readExternal(xml)
             saved.checkConfiguration()
-            val command = saved.target.commandLine(true, Path.of("blood")) { error("No single test lookup") }
+            val command = saved.target.commandLine(true, Path.of("blood")) { listing ->
+                assertEquals(listOf("test", ".", "--list", "--json"), listing.parametersList.list)
+                """{"choices":[{"name":"shop.main","path":"shop/app.blood"}],"ok":true}"""
+            }
             assertEquals(manifest.virtualFile.parent.path, command.workDirectory.path)
             assertEquals(listOf("test", "."), command.parametersList.list)
             assertEquals(5, (launched + main.configuration + single.configuration)
@@ -153,6 +157,82 @@ class BloodRunTest : BasePlatformTestCase() {
             myFixture.configureFromExistingVirtualFile(file.virtualFile)
             for (action in actions) {
                 assertFalse(file.name, editorEvent(action).presentation.isVisible)
+            }
+        }
+    }
+
+    fun testExistingSingleTestConfigurationKeepsItsExactSelection() {
+        val type = ConfigurationTypeUtil.findConfigurationType(BloodRunConfigurationType::class.java)
+        val saved = RunManager.getInstance(project).createConfiguration("Shop test", type)
+        // Before scope selection, a single-test configuration only stored the isTest flag.
+        val xml = Element("configuration")
+        for ((key, value) in mapOf("directory" to "/shop", "entry" to "shop.main", "test" to "true")) {
+            xml.addContent(Element("option").setAttribute("name", key).setAttribute("value", value))
+        }
+        val config = saved.configuration as BloodRunConfiguration
+        config.readExternal(xml)
+        val command = config.target.commandLine(true, Path.of("blood")) {
+            """{"choices":[{"name":"shop.main"}],"ok":true}"""
+        }
+        assertEquals(listOf("test", ".", "--exact", "-k", "shop.main"), command.parametersList.list)
+    }
+
+    fun testPackageRunExcludesNestedWorkspaceMember() {
+        withRecordedRuns { manager, launched ->
+            myFixture.addFileToProject("workspace.blood", """Workspace { members: [".", "child"] }""")
+            myFixture.addFileToProject("package.blood", """Package { name: "parent" }""")
+            myFixture.addFileToProject("child/package.blood", """Package { name: "child" }""")
+            myFixture.addFileToProject("child/app.blood", """
+                namespace child
+                test "two" { assert false }
+            """.trimIndent())
+            val source = myFixture.addFileToProject("app.blood", """
+                namespace parent
+                test "one" { assert true }
+            """.trimIndent())
+            myFixture.configureFromExistingVirtualFile(source.virtualFile)
+            runAction(launched, editorAction("Bloodwing.RunAllPackageTests"))
+            val config = launched.single() as BloodRunConfiguration
+            if (findBlood() != null) {
+                val output = runOutput(manager.allSettings.single { it.configuration === config })
+                assertTrue(output, "picked=1 " in output && "passed=1 " in output)
+            }
+            val local = """{"name":"parent.one","path":"app.blood"}"""
+            val nested = """{"name":"child.two","path":"child/app.blood"}"""
+            val both = """{"choices":[$local,$nested],"ok":true}"""
+            val command = config.target.commandLine(true, Path.of("blood")) { listing ->
+                if ("--exact" in listing.parametersList.list) """{"choices":[$local],"ok":true}""" else both
+            }
+            assertEquals(listOf("test", source.virtualFile.path, "--exact", "-k", "parent.one"), command.parametersList.list)
+            expectException(ExecutionException::class.java) {
+                config.target.commandLine(true, Path.of("blood")) { both }
+            }
+            expectException(ExecutionException::class.java) {
+                config.target.commandLine(true, Path.of("blood")) { """{"choices":[$nested],"ok":true}""" }
+            }
+        }
+    }
+
+    fun testEditorShowsOnlyFieldsForTheSelectedScope() {
+        withRecordedRuns { _, launched ->
+            myFixture.addFileToProject("shop/package.blood", """Package { name: "shop" }""")
+            val file = myFixture.addFileToProject("shop/prices.blood", "namespace shop")
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            for (id in listOf("Bloodwing.RunRelatedTests", "Bloodwing.RunAllPackageTests")) {
+                runAction(launched, editorAction(id))
+                val config = launched.last() as BloodRunConfiguration
+                val editor = config.configurationEditor
+                Disposer.register(testRootDisposable, editor)
+                val panel = editor.component
+                editor.resetFrom(config)
+                val fields = UIUtil.findComponentsOfType(panel, javax.swing.JTextField::class.java)
+                val expected = if (id == "Bloodwing.RunRelatedTests") {
+                    listOf(file.virtualFile.parent.path, file.virtualFile.path)
+                } else listOf(file.virtualFile.parent.path)
+                assertEquals(expected, fields.map { it.text })
+                val original = config.target
+                editor.applyTo(config)
+                assertEquals(original, config.target)
             }
         }
     }
@@ -293,7 +373,7 @@ class BloodRunTest : BasePlatformTestCase() {
             val sameName = file.findElementAt(file.text.indexOf("test "))!!
             val test = ConfigurationContext(sameName).configuration!!.configuration as BloodRunConfiguration
             assertEquals("mixed.main", test.target.entry)
-            assertEquals(BloodRunKind.TEST, test.target.kind)
+            assertEquals(BloodRunKind.SINGLE_TEST, test.target.kind)
         }
     }
 
