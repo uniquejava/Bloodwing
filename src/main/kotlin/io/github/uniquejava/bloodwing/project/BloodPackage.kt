@@ -35,10 +35,11 @@ internal fun VirtualFile.bloodSources(): BloodSources? {
     val workspace = if (implicit) null else generateSequence(base) { it.parent }
         .firstOrNull { it.hasWorkspaceManifest() }
         ?.takeIf { it.findChild("workspace.blood")?.includesPackage(base, useEditor = true) == true }
-    return BloodSources(workspace ?: base, root, layout.unloaded, layout.batches).takeIf { this in it }
+    return BloodSources(base, workspace ?: base, root, layout.unloaded, layout.batches).takeIf { this in it }
 }
 
 internal class BloodSources(
+    val packageDir: VirtualFile,
     private val pathBase: VirtualFile,
     val root: VirtualFile,
     private val unloaded: List<String>,

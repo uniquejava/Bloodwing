@@ -22,13 +22,14 @@
             <li>Colors you can change in <i>Settings | Editor | Color Scheme | Blood</i></li>
             <li>Comment toggling, brace matching, auto-closing quotes, indentation and code folding</li>
             <li>A <i>New | Blood File</i> action that fills in the package's namespace</li>
+            <li>Run a Blood program from the gutter next to <code>main</code> or the Run toolbar</li>
             <li>Error highlighting, hover information and navigation through the Blood language server</li>
         </ul>
-        <h3>Setting up the language server</h3>
+        <h3>Running programs and using the language server</h3>
         <p>Install the <a href="https://github.com/anomalyco/blood">Blood toolchain</a> and open a trusted project. The plugin
-        finds <code>blood</code> on your <code>PATH</code> or in its default install folder, and starts
-        <code>blood lsp</code> by itself. This needs an IDE with language server support. Everything else works without
-        the toolchain.</p>
+        finds <code>blood</code> on your <code>PATH</code> or in its default install folder. Run uses
+        <code>blood run</code>. In IDEs with language server support, opening a package file also starts
+        <code>blood lsp</code> automatically.</p>
         <p>Uninstall Blood or Bloodwing 0.1.1 before installing this build. Both register the same file type.</p>
         <p>This plugin isn't affiliated with or endorsed by the authors of Blood.</p>
     ]]></description>
@@ -50,6 +51,9 @@
         <colorSettingsPage implementation="io.github.uniquejava.bloodwing.ide.highlighting.BloodColorSettingsPage"/>
 
         <lang.parserDefinition language="Blood" implementationClass="io.github.uniquejava.bloodwing.lang.syntax.BloodParserDefinition"/>
+        <runLineMarkerContributor language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.run.BloodRunLineMarker"/>
+        <configurationType implementation="io.github.uniquejava.bloodwing.ide.run.BloodRunConfigurationType"/>
+        <runConfigurationProducer implementation="io.github.uniquejava.bloodwing.ide.run.BloodRunConfigurationProducer"/>
         <lang.foldingBuilder language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodFoldingBuilder"/>
         <lang.formatter language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodFormattingModelBuilder"/>
 

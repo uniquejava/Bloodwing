@@ -70,6 +70,8 @@ pub fn describe(l: Line) -> str {
     "${l.qty} x ${l.sku} ($paid)"
 }
 
+// Run shop.main from the green triangle beside main, then try Current File in the Run toolbar.
+// Both runs should print Items: 3 and finish with total: $21 in the Run tool window.
 // Select the entire main declaration, including its body. Type main and press Enter or Tab.
 // The caret lands in the indented body. Undo the edit to restore the shop's only entry point.
 // To try the README example, replace the first write_out call with sout, accept it and type Items: $count.

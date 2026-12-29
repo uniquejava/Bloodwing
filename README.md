@@ -29,6 +29,12 @@ These features work without the Blood toolchain.
 
 Install the Blood toolchain for diagnostics, hover information, and navigation. In IDEs with LSP support, Bloodwing starts `blood lsp` when you open a package file in a trusted project.
 
+## Running Blood
+
+Install the Blood toolchain and open a trusted project. Click the green triangle next to `main` and choose **Run**, or select **Current File** in the toolbar and click **Run**. The Run tool window shows output and lets you stop or rerun the program.
+
+Try [shop.blood](test-project/src/shop.blood). Both actions run `blood run shop.main` from the package directory. If a package file declares several entry points, use the triangle beside the one you want. Outside a package, Bloodwing passes the script path to `blood run`.
+
 ## Development
 
 Issues and pull requests are welcome. [Report a bug](https://github.com/uniquejava/Bloodwing/issues/new), [try the sample project](CONTRIBUTING.md#try-the-shop-example), or explore the [architecture](docs/architecture.md).

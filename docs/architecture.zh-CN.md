@@ -45,6 +45,7 @@ flowchart LR
 | 补全展示、输入模板、行内提示和参数信息 | [ide.completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion) 与 [ide.hints](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints) |
 | 语法配色、新建文件、折叠、格式化和键入行为 | [ide.highlighting](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/highlighting)、[ide.actions](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/actions) 与 [editor](../src/main/kotlin/io/github/uniquejava/bloodwing/editor) |
 | 查找可执行文件、启动可选语言服务器 | [toolchain](../src/main/kotlin/io/github/uniquejava/bloodwing/toolchain) 与 [lsp](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp) |
+| 行旁运行图标、Current File 和 Blood 运行配置 | [ide.run](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/run) |
 
 ### 三条容易混淆的规则
 
@@ -56,7 +57,9 @@ flowchart LR
 
 ### 外部工具和插件身份
 
-Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际初始化响应未声明补全或行内类型提示。只有 [LSP 适配器](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp/BloodLspServerSupportProvider.kt) 依赖 IntelliJ 的 LSP 模块，通过[可选描述文件](../src/main/resources/META-INF/blood-lsp.xml)注册。项目未受信任、找不到工具链或文件不在支持的包里时，不启动外部进程。
+编辑器行旁的运行图标和工具栏共用 `BloodAnalysis` 识别出的入口。对于包内源码，运行配置在包目录执行 `blood run namespace.main`。对于独立脚本，则在脚本所在目录按路径运行。运行前会检查项目信任状态并查找可执行文件，无需 LSP 支持。
+
+Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际初始化响应未声明补全或行内类型提示。只有 [LSP 适配器](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp/BloodLspServerSupportProvider.kt) 依赖 IntelliJ 的 LSP 模块，通过[可选描述文件](../src/main/resources/META-INF/blood-lsp.xml)注册。项目未受信任、找不到工具链或文件不在支持的包里时，不启动语言服务器。
 
 移动实现类时，同步更新[主描述文件](../src/main/resources/META-INF/plugin.xml)和可选描述文件中的类名。保留[插件 ID 和上游不兼容声明](../AGENTS.md#rules-that-are-easy-to-break)，保持索引名和设置标识稳定。[构建脚本](../build.gradle.kts)会将[原始许可证](../README.zh-CN.md#致谢与许可证)放进 JAR 的 `META-INF/LICENSE`。
 
@@ -88,4 +91,4 @@ Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际�
 
 ### 后续演进
 
-运行与测试标记可以复用工具链发现和包归属，但执行命令仍需检查项目信任状态。等结构视图或重构确实需要稳定的具名 PSI 时，再评估从[文件索引](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html)迁移到 [Stub 索引](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html)。这些方向尚未实施。
+测试标记可以复用运行配置查找工具链和判断包归属的逻辑。等结构视图或重构确实需要稳定的具名 PSI 时，再评估从[文件索引](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html)迁移到 [Stub 索引](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html)。这些方向尚未实施。

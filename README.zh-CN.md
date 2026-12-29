@@ -29,6 +29,12 @@
 
 如需诊断、悬停提示和代码跳转，请安装 Blood 工具链。在支持 LSP 的 IDE 中信任项目后，打开 Blood 包内的 `.blood` 文件即可自动启动 `blood lsp`。
 
+## 运行 Blood
+
+安装 Blood 工具链并信任项目后，点击 `main` 左侧的绿色三角，选择 **Run**。也可以在工具栏选择 **Current File**，再点 **Run**。在 Run 窗口可以查看输出、停止程序或重新运行。
+
+打开[小店示例](test-project/src/shop.blood)，两种方式都会在包目录执行 `blood run shop.main`。如果包内同一文件有多个入口，点击目标函数旁的三角即可。对于独立脚本，Bloodwing 会把脚本路径传给 `blood run`。
+
 ## 开发
 
 欢迎提交 Issue 和 PR。你可以[反馈问题](https://github.com/uniquejava/Bloodwing/issues/new)、[试用示例项目](CONTRIBUTING.md#try-the-shop-example)，或阅读[架构指南](docs/architecture.zh-CN.md)。

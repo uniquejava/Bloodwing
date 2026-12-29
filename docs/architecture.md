@@ -45,6 +45,7 @@ The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is 
 | Completion UI, templates, inline type hints and parameter info | [ide.completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion) and [ide.hints](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints) |
 | Colors, new files, folding, formatting and typing | [ide.highlighting](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/highlighting), [ide.actions](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/actions) and [editor](../src/main/kotlin/io/github/uniquejava/bloodwing/editor) |
 | Finding the executable and starting an optional language server | [toolchain](../src/main/kotlin/io/github/uniquejava/bloodwing/toolchain) and [lsp](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp) |
+| Run icons, Current File and Blood run configurations | [ide.run](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/run) |
 
 ### Three distinctions that affect completion
 
@@ -55,6 +56,8 @@ The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is 
 See [#13](https://github.com/uniquejava/Bloodwing/issues/13) for the original requirements. Check the [cross-file editor tests](../src/test/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodPackageCompletionTest.kt) and [type hint tests](../src/test/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsTest.kt), then try the [shop walkthrough](../README.md#development).
 
 ### External tools and plugin identity
+
+The Run gutter icon and the toolbar use the same entry points from `BloodAnalysis`. For a package source, the run configuration launches `blood run namespace.main` in the package directory. A standalone script runs by path in its own directory. The Run action checks project trust and finds the executable independently of LSP support.
 
 Blood 0.0.26 provides diagnostics, hover and navigation through its language server. Its initialization response advertised neither completion nor inlay hints. Only the [LSP adapter](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp/BloodLspServerSupportProvider.kt) uses the IntelliJ LSP module, registered through an [optional descriptor](../src/main/resources/META-INF/blood-lsp.xml). Startup requires a trusted project, an eligible package and a Blood executable.
 
@@ -88,4 +91,4 @@ The descriptor `META-INF/rust-core.xml` in `modules/intellij.rustrover.core.jar`
 
 ### Possible next steps
 
-Run and test markers could reuse executable discovery and package selection while enforcing project trust before execution. If structure view or refactoring requires named PSI elements, evaluate moving from a [file-based index](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html) to [stub indexes](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html). These are future options.
+Test markers could reuse the Run action's executable discovery and package selection. If structure view or refactoring requires named PSI elements, evaluate moving from a [file-based index](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html) to [stub indexes](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html). These are future options.
