@@ -52,6 +52,8 @@
 
         <lang.parserDefinition language="Blood" implementationClass="io.github.uniquejava.bloodwing.lang.syntax.BloodParserDefinition"/>
         <runLineMarkerContributor language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.run.BloodRunLineMarker"/>
+        <applicationConfigurable id="bloodwing" parentId="language" displayName="Blood"
+                                 instance="io.github.uniquejava.bloodwing.ide.run.BloodConfigurable"/>
         <configurationType implementation="io.github.uniquejava.bloodwing.ide.run.BloodRunConfigurationType"/>
         <runConfigurationProducer implementation="io.github.uniquejava.bloodwing.ide.run.BloodRunConfigurationProducer"/>
         <lang.foldingBuilder language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodFoldingBuilder"/>

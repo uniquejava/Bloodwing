@@ -31,7 +31,9 @@
 
 ## 运行 Blood
 
-安装 Blood 工具链并信任项目后，在工具栏选择 **Current File**，点 **Run** 即可运行当前文件。要单独运行某个入口，点击 `main` 左侧的绿色三角，选择 **Run**。这会保留工具栏的选择，切换标签页后，**Current File** 仍会跟随当前文件。在 Run 窗口可以查看输出、停止程序或重新运行。
+安装 Blood 工具链并信任项目后，在工具栏选择 **Current File**，点 **Run** 即可运行当前文件。要单独运行某个入口，点击 `main` 左侧的绿色三角，选择 **Run**。在 Run 窗口可以查看输出、停止程序或重新运行。
+
+绿色三角默认遵循 IDE 的运行配置设置。要让工具栏保留 **Current File** 或手动选定的配置，在 **Settings → Languages & Frameworks → Blood** 勾选 **Keep toolbar selection when running from the gutter**。此选项对当前 IDE 的所有项目生效，只影响 Blood。
 
 打开[小店示例](test-project/src/shop.blood)，两种方式都会在包目录执行 `blood run shop.main`。如果包内同一文件有多个入口，点击目标函数旁的三角即可。对于独立脚本，Bloodwing 会把脚本路径传给 `blood run`。
 

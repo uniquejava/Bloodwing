@@ -8,6 +8,7 @@ import com.intellij.execution.lineMarker.ExecutorAction
 import com.intellij.execution.lineMarker.RunLineMarkerContributor
 import com.intellij.execution.runners.ExecutionUtil
 import com.intellij.icons.AllIcons
+import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbAware
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
@@ -33,6 +34,11 @@ class BloodRunLineMarker : RunLineMarkerContributor(), DumbAware {
 
 private class BloodGutterRunAction : RunContextAction(DefaultRunExecutor.getRunExecutorInstance()) {
     override fun perform(settings: RunnerAndConfigurationSettings, context: ConfigurationContext) {
+        if (!service<BloodRunSettings>().state.keepToolbarSelection) {
+            super.perform(settings, context)
+            return
+        }
+
         val manager = context.runManager
         if (!manager.hasSettings(settings)) {
             // setTemporaryConfiguration also selects the new target, taking the toolbar out of Current File.

@@ -70,8 +70,9 @@ pub fn describe(l: Line) -> str {
     "${l.qty} x ${l.sku} ($paid)"
 }
 
-// Select Current File in the toolbar, then run shop.main from the green triangle beside main.
-// The toolbar should still show Current File. Click Run there to run shop.main again.
+// In Settings > Languages & Frameworks > Blood, enable Keep toolbar selection when running from the gutter.
+// Select Current File and run shop.main from the green triangle. The toolbar should still show Current File.
+// Turn the option off and try again. The triangle now follows the IDE's run configuration settings.
 // Both runs should print Items: 3 and finish with total: $21 in the Run tool window.
 // Select the entire main declaration, including its body. Type main and press Enter or Tab.
 // The caret lands in the indented body. Undo the edit to restore the shop's only entry point.

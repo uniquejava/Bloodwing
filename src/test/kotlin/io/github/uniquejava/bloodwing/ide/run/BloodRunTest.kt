@@ -17,18 +17,22 @@ import com.intellij.execution.runners.ProgramRunner
 import com.intellij.icons.AllIcons
 import com.intellij.ide.DataManager
 import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.markup.GutterIconRenderer
+import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.IdeaTestFixtureFactory
+import com.intellij.util.ui.UIUtil
 import io.github.uniquejava.bloodwing.ide.completion.withoutServers
 import io.github.uniquejava.bloodwing.toolchain.findBlood
 import org.jdom.Element
 import org.junit.Assert.assertThrows as expectException
 import java.nio.file.Path
+import javax.swing.JCheckBox
 
 class BloodRunTest : BasePlatformTestCase() {
     override fun createTempDirTestFixture() = IdeaTestFixtureFactory.getFixtureFactory().createTempDirTestFixture()
@@ -58,11 +62,27 @@ class BloodRunTest : BasePlatformTestCase() {
         assertEquals("hello.blood", ExecutorAction.getRunConfigsForCurrentFile(file, true).single().name)
     }
 
+    fun testGutterUsesNativeSelectionByDefault() {
+        withRecordedRuns { manager, launched ->
+            manager.selectedConfiguration = null
+            myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
+            val run = gutterRunAction()
+            run.actionPerformed(editorEvent(run))
+            // In unit tests IDEA's native action selects the configuration without starting the process.
+            PlatformTestUtil.waitWithEventsDispatching("No gutter action", {
+                manager.selectedConfiguration != null || launched.isNotEmpty()
+            }, 10)
+            assertEquals("hello.blood", manager.selectedConfiguration?.name)
+        }
+    }
+
     fun testGutterKeepsCurrentFileWhenSwitchingEditors() {
         withRecordedRuns { manager, launched ->
             manager.selectedConfiguration = null
             myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
-            runFromGutter(launched)
+            val run = gutterRunAction()
+            setKeepToolbarSelection(true)
+            runFromGutter(launched, run)
             assertEquals("hello.blood", launched.single().name)
             assertNull(manager.selectedConfiguration)
 
@@ -79,16 +99,43 @@ class BloodRunTest : BasePlatformTestCase() {
 
     fun testGutterPreservesExplicitToolbarSelection() {
         withRecordedRuns { manager, launched ->
+            setKeepToolbarSelection(true)
             val file = myFixture.addFileToProject("fixed.blood", "pub fn main() {}")
             val fixed = ExecutorAction.getRunConfigsForCurrentFile(file, true).single()
             manager.addConfiguration(fixed)
             manager.selectedConfiguration = fixed
             myFixture.configureByText("other.blood", "pub fn <caret>main() {}")
-            runFromGutter(launched)
-            runFromGutter(launched)
+            val run = gutterRunAction()
+            runFromGutter(launched, run)
+            runFromGutter(launched, run)
             assertEquals(listOf("other.blood", "other.blood"), launched.map { it.name })
             assertEquals(2, manager.getConfigurationSettingsList(fixed.type).size)
             assertSame(fixed, manager.selectedConfiguration)
+
+            setKeepToolbarSelection(false)
+            run.actionPerformed(editorEvent(run))
+            PlatformTestUtil.waitWithEventsDispatching("Native selection was not restored", {
+                manager.selectedConfiguration?.name == "other.blood"
+            }, 10)
+        }
+    }
+
+    private fun setKeepToolbarSelection(enabled: Boolean) {
+        val entry = Configurable.APPLICATION_CONFIGURABLE.extensionList.single { it.id == "bloodwing" }
+        assertEquals("language", entry.parentId)
+        assertEquals("Blood", entry.displayName)
+        val page = entry.createConfigurable()!!
+        try {
+            val component = page.createComponent()!!
+            page.reset()
+            val toggle = UIUtil.findComponentOfType(component, JCheckBox::class.java)!!
+            assertEquals(!enabled, toggle.isSelected)
+            toggle.isSelected = enabled
+            assertTrue(page.isModified)
+            page.apply()
+            assertFalse(page.isModified)
+        } finally {
+            page.disposeUIResources()
         }
     }
 
@@ -96,18 +143,23 @@ class BloodRunTest : BasePlatformTestCase() {
         TestActionEvent.createTestEvent(action, DataManager.getInstance().getDataContext(myFixture.editor.contentComponent))
             .also { action.update(it) }
 
-    private fun runFromGutter(launched: List<RunProfile>) {
-        val count = launched.size
+    private fun gutterRunAction(): AnAction {
         val gutter = myFixture.findGuttersAtCaret().single() as GutterIconRenderer
-        val run = gutter.popupMenuActions!!.getChildren(null).first { action ->
+        return gutter.popupMenuActions!!.getChildren(null).first { action ->
             val presentation = editorEvent(action).presentation
             presentation.isEnabledAndVisible && presentation.icon == DefaultRunExecutor.getRunExecutorInstance().icon
         }
+    }
+
+    private fun runFromGutter(launched: List<RunProfile>, run: AnAction) {
+        val count = launched.size
         run.actionPerformed(editorEvent(run))
         PlatformTestUtil.waitWithEventsDispatching("No gutter run", { launched.size > count }, 10)
     }
 
     private fun withRecordedRuns(test: (RunManager, List<RunProfile>) -> Unit) {
+        val preferences = service<BloodRunSettings>().state
+        val keepToolbarSelection = preferences.keepToolbarSelection
         val manager = RunManager.getInstance(project)
         val original = manager.allSettings.toSet()
         val selected = manager.selectedConfiguration
@@ -125,6 +177,7 @@ class BloodRunTest : BasePlatformTestCase() {
         try {
             test(manager, launched)
         } finally {
+            preferences.keepToolbarSelection = keepToolbarSelection
             manager.allSettings.filterNot { it in original }.forEach(manager::removeConfiguration)
             manager.selectedConfiguration = selected
         }
