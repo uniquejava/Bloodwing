@@ -58,7 +58,12 @@ internal class BloodScope(
             if (change < 0) pending.remove(depth)
             depth = (depth + change).coerceAtLeast(0)
             when (word(i)) {
-                "=" -> if (i == caretWord - 2) initializerType = pending[depth]?.type
+                "=" -> if (i == caretWord - 2 && depth in pending) {
+                    // The annotation can follow a destructuring pattern as well as a name.
+                    var colon = i - 1
+                    while (colon >= 0 && word(colon) !in listOf(":", "let", "const", "=", ";", "{", "}")) colon--
+                    if (word(colon) == ":") initializerType = file.typeAt(colon + 1)
+                }
                 "{" -> {
                     val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
                     // for element in [mut] collection {
@@ -109,9 +114,20 @@ internal class BloodScope(
     }
 
     fun patternSubjectType(at: Int): String? {
-        val root = memberChain(at - 1)?.first() ?: return null
+        // Peel grouping parentheses, but keep the argument list in lookup(x) is .Some.
+        var end = at
+        while (word(end - 1) == ")") {
+            val open = file.enclosingDelimiter(end - 1)
+            if (word(open) != "(") return null
+            val before = word(open - 1)
+            if (open !in file.lineSeparators && before !in BloodWords.RESERVED &&
+                (before.firstOrNull()?.isLetter() == true || before.startsWith('_') || before in listOf(")", "]", ">"))
+            ) break
+            end--
+        }
+        val root = memberChain(end - 1)?.first() ?: return null
         val start = if (word(root) == "]") file.enclosingDelimiter(root) - 1 else root
-        return inferredType(start, end = at)
+        return inferredType(start, end)
     }
 
     fun members(end: Int, clause: String?): List<BloodSymbol> {

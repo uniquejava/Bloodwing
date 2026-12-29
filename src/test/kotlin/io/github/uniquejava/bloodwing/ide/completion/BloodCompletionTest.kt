@@ -392,6 +392,49 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertEquals(setOf("Some", "None"), names(code))
         val bounded = "fn attempt<T: Copy, E>(value: T) -> Result<T, E> { return .<caret> }"
         assertEquals(setOf("Ok", "Err"), names(bounded))
+        assertContainsElements(names("fn f<T>(label: str, value: T) { label.<caret> }"), "trim")
+    }
+
+    fun testLeadingDotGroupedSubject() {
+        val header = "fn f(x: Option<u64>) -> bool { "
+        assertEquals(setOf("Some", "None"), names(header + "(x) is .<caret> }"))
+        assertEquals(setOf("Some", "None"), names(header + "if (x) is .<caret> {} }"))
+        assertEmpty(names(header + "unknown(x) is .<caret> }"))
+    }
+
+    fun testLeadingDotTypedPatternInitializer() {
+        val code = "fn f() { let assert .Some(n): Option<u64> = .<caret> }"
+        assertEquals(setOf("Some", "None"), names(code))
+    }
+
+    fun testLeadingDotUnitTypeParsingPreservesComparisonArguments() {
+        val code = "fn choose(a: bool, b: bool) -> Option<u64> { .None }\n" +
+            "fn f(left: u64, other: u64, right: u64) { choose(left < (right), other > (right)).<caret> }"
+        assertContainsElements(names(code), "is_some", "is_none")
+    }
+
+    fun testLeadingDotAcceptInsideVariantName() {
+        val code = "fn f() -> Option<u64> { return .So<caret>me(1) }"
+        complete(code, "Some", "fn f() -> Option<u64> { return .Some(<caret>1) }")
+        val none = "fn f() -> Option<u64> { .N<caret>one }"
+        complete(none, "None", "fn f() -> Option<u64> { .None<caret> }")
+    }
+
+    fun testLeadingDotUppercaseStartsNewValue() {
+        val code = "struct Row { Number: u64 }\nfn f(row: Row) -> Option<u64> { row\n .N<caret> }"
+        myFixture.configureByText("main.blood", code)
+        val choices = myFixture.completeBasic()
+        if (choices == null) myFixture.checkResult(code.replace("N<caret>", "None<caret>"))
+        else assertEquals(listOf("None"), choices.map { it.lookupString })
+    }
+
+    fun testLeadingDotReturnStaysInsideClosure() {
+        val header = "fn wrap() -> Option<u64> { "
+        val typed = "let work: fn() -> Result<u64, str> = { () -> Result<u64, str> => return .<caret> }"
+        assertEquals(setOf("Ok", "Err"), names(header + typed + "\n .None }"))
+        assertEmpty(names(header + "xs.filter { x => return .<caret> }\n .None }"))
+        assertEmpty(names(header + "retry() { return .<caret> }\n .None }"))
+        assertEquals(setOf("Some", "None"), names(header + "if ready() { return .<caret> }\n .None }"))
     }
 
     fun testGrades() {

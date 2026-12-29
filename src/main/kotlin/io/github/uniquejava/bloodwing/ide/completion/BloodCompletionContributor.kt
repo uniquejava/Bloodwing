@@ -92,9 +92,18 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                     if (context.completionChar == ':') context.setAddCompletionChar(false)
                     insertFieldSeparator(context)
                 }
-            } else if (item.args != null) {
-                element = element.withTailText("(${item.args})", true).withInsertHandler { context, _ ->
+            } else if (item.args != null || item.snippet == Snippet.Variant) {
+                if (item.args != null) element = element.withTailText("(${item.args})", true)
+                element = element.withInsertHandler { context, _ ->
                     val end = context.tailOffset
+                    if (item.snippet == Snippet.Variant) {
+                        // Enter can leave the rest of the name before existing arguments.
+                        val source = context.document.charsSequence
+                        var suffix = end
+                        while (suffix < source.length && (source[suffix].isLetterOrDigit() || source[suffix] == '_')) suffix++
+                        if (suffix > end) context.document.deleteString(end, suffix)
+                    }
+                    if (item.args == null) return@withInsertHandler
                     if (context.completionChar == '(') context.setAddCompletionChar(false)
                     val text = context.document.charsSequence
                     var open = end

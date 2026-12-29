@@ -52,26 +52,25 @@ internal object BloodMembers {
     }
 
     fun variants(type: String): List<BloodSymbol> {
-        val args = typeArguments(type)
+        val args = variantArguments(type) ?: return emptyList()
         if (args.any { it.isBlank() }) return emptyList()
-        return when (type.substringBefore('<').removePrefix("std.")) {
-            "Option" -> if (args.size == 1) listOf(
-                call("Some", type, "value: ${args[0]}"), BloodSymbol("None", type),
-            ) else emptyList()
-            "Result" -> if (args.size == 2) listOf(
-                call("Ok", type, "value: ${args[0]}"), call("Err", type, "error: ${args[1]}"),
-            ) else emptyList()
-            else -> emptyList()
+        val value = "value: ${args.first()}"
+        return if (args.size == 1) {
+            listOf(call("Some", type, value), BloodSymbol("None", type))
+        } else {
+            listOf(call("Ok", type, value), call("Err", type, "error: ${args[1]}"))
         }
     }
 
-    fun successType(type: String): String? {
+    fun successType(type: String) = variantArguments(type)?.first()?.removePrefix("view ")
+
+    private fun variantArguments(type: String): List<String>? {
         val size = when (type.substringBefore('<').removePrefix("std.")) {
             "Option" -> 1
             "Result" -> 2
             else -> return null
         }
-        return typeArguments(type).takeIf { it.size == size }?.first()?.removePrefix("view ")
+        return typeArguments(type).takeIf { it.size == size }
     }
 
     // Split only the receiver's arguments. Nested Map keys or values can contain commas too.

@@ -270,6 +270,46 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return open
     }
 
+    fun returnType(open: Int): String? {
+        var body = open
+        while (body >= 0) {
+            functionBodies[body]?.let { return it.type }
+            if (word(body) == "{") {
+                // A closure owns its returns, even when the outer function has a known type.
+                if (word(body + 1) == "(") {
+                    val arrow = forEachTopLevel(body + 2) {} + 1
+                    if (word(arrow) == "->") return typeAt(arrow + 1)
+                }
+                if (isClosure(body)) return null
+            }
+            body = enclosingDelimiter(body)
+        }
+        return null
+    }
+
+    private fun hasClosureHeader(open: Int): Boolean {
+        forEachTopLevel(open + 1) { i ->
+            if (word(i) == "=>") return true
+            if (word(i) in BloodWords.CONDITION_HEADS || word(i) in listOf("let", "return", "=")) return false
+        }
+        return false
+    }
+
+    private fun isClosure(open: Int): Boolean {
+        val trailingCall = word(open - 1) == ")" && open !in lineSeparators
+        if (!trailingCall && !hasClosureHeader(open)) return false
+        // A condition can end in a call, and a match arm can also start with a binder.
+        var i = open - 1
+        while (i >= 0) {
+            if (word(i) in BloodWords.CONDITION_HEADS || word(i) == "catch") return false
+            if (word(i) in listOf("{", "}", ";", "=", "=>", "(")) break
+            if (word(i) == ")" || word(i) == "]") i = enclosingDelimiter(i)
+            if (i in lineSeparators) break
+            i--
+        }
+        return true
+    }
+
     fun typeAt(from: Int): String {
         val first = if (word(from) == "view") from + 1 else from
         val initial = word(first).firstOrNull() ?: return ""
@@ -322,7 +362,8 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 "<" -> depth++
                 ">" -> depth--
                 "(" -> parens++
-                ")" -> if (parens == 0) break else parens--
+                // In a call, a < (b), c > (d) can be two comparisons.
+                ")" -> if (expression || parens == 0) break else parens--
                 ":" -> if (!allowBounds) break
                 "{", "}", "fn", "let" -> break
             }

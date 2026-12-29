@@ -10,6 +10,7 @@ import io.github.uniquejava.bloodwing.lang.std.BloodStd
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 
 internal sealed interface Snippet {
+    data object Variant : Snippet
     data object EffectKeyword : Snippet
     data object EffectValue : Snippet
     data object Main : Snippet
@@ -45,6 +46,7 @@ internal class BloodCompletions(
 ) {
     private val caret = file.wordAt(start)
     private val editedWord = if (file.startsAt(caret, start)) caret else -1
+    private val next = if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) caret + 1 else caret
     private val startsLine = file.startsLine(caret, start)
     private val inSignature = caret in file.signatures
     private val scope = BloodScope(file, siblingDeclarations, caret, startsLine)
@@ -58,10 +60,9 @@ internal class BloodCompletions(
         val types = scope.namespace.types
         val open = file.enclosingDelimiter(caret)
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
-        if (word(caret - 1) == ".") return dotChoices(open, clause).map { it.suggestion() }
+        if (word(caret - 1) == ".") return dotChoices(open, clause)
         if (clause != null) return listOf(Suggestion("std", "namespace")) + effects(clause)
         val previous = word(caret - 1)
-        val next = if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) caret + 1 else caret
         val addBraces = inSignature && !hasEffectList(next)
         if (addBraces && previous in effectClauses) {
             return effects(previous).map { it.copy(snippet = Snippet.EffectValue) }
@@ -102,34 +103,34 @@ internal class BloodCompletions(
         }
     }
 
-    private fun dotChoices(open: Int, clause: String?): List<BloodSymbol> {
+    private fun dotChoices(open: Int, clause: String?): List<Suggestion> {
+        fun variants(type: String) = scope.namespace.variants(type).map {
+            Suggestion(it.name, it.type, it.args, snippet = Snippet.Variant)
+        }
         val before = caret - 2
         val expected = when {
-            word(before) == "return" -> {
-                var body = open
-                while (body >= 0 && body !in file.functionBodies) body = file.enclosingDelimiter(body)
-                file.functionBodies[body]?.type
-            }
+            word(before) == "return" -> file.returnType(open)
             word(before) == "=" -> scope.initializerType
             before in file.patternTests -> scope.patternSubjectType(before)
             else -> {
                 // On a new line, .Some starts a value but .get_cloned continues the previous expression.
-                val members = scope.members(before, clause)
+                val members = scope.members(before, clause).map { it.suggestion() }
                 val type = tailType(open) ?: return members
-                return members + scope.namespace.variants(type)
+                val choices = variants(type)
+                if (choices.isEmpty()) return members
+                if (next > caret && word(caret).first().isUpperCase()) return choices
+                return choices + members.filterNot { it.name.firstOrNull()?.isUpperCase() == true }
             }
         }
-        return scope.namespace.variants(expected.orEmpty())
+        return variants(expected.orEmpty())
     }
 
     private fun tailType(open: Int): String? {
         val function = file.functionBodies[open] ?: return null
         val dot = caret - 1
         if (dot != open + 1 && dot !in file.lineSeparators && word(dot - 1) != ";") return null
-        var next = caret
-        if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) next++
-        if (word(next) == "(") next = file.forEachTopLevel(next + 1) {} + 1
-        return function.type.takeIf { word(next) == "}" || word(next) == "" }
+        val end = if (word(next) == "(") file.forEachTopLevel(next + 1) {} + 1 else next
+        return function.type.takeIf { word(end) == "}" || word(end) == "" }
     }
 
     // A header can include type parameters, a qualified layer name or a default service provider.
