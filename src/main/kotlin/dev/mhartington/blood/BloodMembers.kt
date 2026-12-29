@@ -1,5 +1,7 @@
 package dev.mhartington.blood
 
+internal enum class Snippet { EFFECT_KEYWORD, EFFECT_VALUE, PRINT_LINE }
+
 /** Null args denotes a value, empty args a call with no explicit parameters. */
 internal data class Suggestion(
     val name: String,
@@ -7,6 +9,7 @@ internal data class Suggestion(
     val args: String? = null,
     val initializerField: Boolean = false,
     val fillFields: List<String> = emptyList(),
+    val snippet: Snippet? = null,
 )
 
 // Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.

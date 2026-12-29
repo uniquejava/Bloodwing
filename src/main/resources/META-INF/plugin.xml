@@ -52,6 +52,14 @@
         <lang.foldingBuilder language="Blood" implementationClass="dev.mhartington.blood.BloodFoldingBuilder"/>
         <lang.formatter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodFormattingModelBuilder"/>
 
+        <codeInsight.declarativeInlayProvider language="Blood"
+                                             implementationClass="dev.mhartington.blood.BloodTypeHintsProvider"
+                                             providerId="blood.variable.types"
+                                             group="TYPES_GROUP"
+                                             isEnabledByDefault="true"
+                                             bundle="messages.BloodBundle"
+                                             nameKey="inlay.variable.types.name"
+                                             descriptionKey="inlay.variable.types.description"/>
         <completion.contributor language="Blood" implementationClass="dev.mhartington.blood.BloodCompletionContributor"/>
         <lang.commenter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodCommenter"/>
         <lang.braceMatcher language="Blood" implementationClass="dev.mhartington.blood.editor.BloodBraceMatcher"/>

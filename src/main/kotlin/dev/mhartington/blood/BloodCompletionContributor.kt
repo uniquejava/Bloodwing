@@ -8,7 +8,9 @@ import com.intellij.codeInsight.completion.CompletionType
 import com.intellij.codeInsight.completion.InsertionContext
 import com.intellij.codeInsight.completion.PrioritizedLookupElement
 import com.intellij.codeInsight.editorActions.TypedHandlerDelegate
+import com.intellij.codeInsight.lookup.Lookup
 import com.intellij.codeInsight.lookup.LookupElementBuilder
+import com.intellij.codeInsight.template.Template
 import com.intellij.codeInsight.template.TemplateManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.DumbAware
@@ -25,11 +27,32 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val offset = parameters.offset
         var start = offset
         while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
-        if (start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup) return
+        val effectsOnly = start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
-        for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset)) {
+        for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
-            if (item.fillFields.isNotEmpty()) {
+            if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
+            if (item.snippet == Snippet.PRINT_LINE) {
+                val print = element.withTailText("  std.sys.Stdio.write_out(\"…\\n\")?", false)
+                    .withInsertHandler { context, _ -> printLine(context) }
+                matches.addElement(PrioritizedLookupElement.withPriority(print, 1.0))
+                continue
+            } else if (item.snippet == Snippet.EFFECT_VALUE) {
+                val wrapped = "{ " + item.name + " }"
+                element = element.withPresentableText(wrapped).withInsertHandler { context, _ ->
+                    val from = context.startOffset
+                    context.document.replaceString(from, context.tailOffset, wrapped)
+                    context.editor.caretModel.moveToOffset(from + wrapped.length)
+                }
+            } else if (item.snippet == Snippet.EFFECT_KEYWORD) {
+                element = element.withTailText(" { … }", true).withInsertHandler { context, _ ->
+                    if (context.completionChar == ' ') context.setAddCompletionChar(false)
+                    val end = context.tailOffset
+                    context.document.insertString(end, " {  }")
+                    context.editor.caretModel.moveToOffset(end + 3)
+                    AutoPopupController.getInstance(context.project).scheduleAutoPopup(context.editor)
+                }
+            } else if (item.fillFields.isNotEmpty()) {
                 val action = element.withInsertHandler { context, _ -> fillFields(context, item.fillFields) }
                 matches.addElement(PrioritizedLookupElement.withPriority(action, -1.0))
                 continue
@@ -52,30 +75,46 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         }
     }
 
-    private fun fillFields(context: InsertionContext, fields: List<String>) {
+    private fun startTemplate(context: InsertionContext, build: Template.() -> Unit) {
         val start = context.startOffset
-        val document = context.document
-        document.deleteString(start, context.tailOffset)
+        context.document.deleteString(start, context.tailOffset)
         context.editor.caretModel.moveToOffset(start)
+        val manager = TemplateManager.getInstance(context.project)
+        val template = manager.createTemplate("", "")
+        template.isToReformat = false
+        template.setToIndent(false)
+        template.build()
+        manager.startTemplate(context.editor, template)
+    }
+
+    private fun printLine(context: InsertionContext) {
+        if (context.completionChar != Lookup.NORMAL_SELECT_CHAR && context.completionChar != Lookup.REPLACE_SELECT_CHAR) return
+        startTemplate(context) {
+            addTextSegment("std.sys.Stdio.write_out(\"")
+            addVariableSegment("message")
+            addVariable("message", "", "\"\"", true)
+            addTextSegment("\\n\")?")
+            addEndVariable()
+        }
+    }
+
+    private fun fillFields(context: InsertionContext, fields: List<String>) = startTemplate(context) {
+        val start = context.editor.caretModel.offset
+        val document = context.document
         val line = document.getLineNumber(start)
         val text = document.charsSequence
         val prefix = text.subSequence(document.getLineStartOffset(line), start)
         val separator = if (prefix.isBlank()) ",\n$prefix" else ", "
         val suffix = text.subSequence(start, document.getLineEndOffset(line)).trimStart()
         val needsComma = suffix.isNotEmpty() && suffix.first() !in ",}" && !suffix.startsWith("//")
-        val manager = TemplateManager.getInstance(context.project)
-        val template = manager.createTemplate("", "")
-        template.isToReformat = false
-        template.setToIndent(false)
         fields.forEachIndexed { index, name ->
-            if (index > 0) template.addTextSegment(separator)
-            template.addTextSegment("$name: ")
-            template.addVariableSegment("value$index")
-            template.addVariable("value$index", "", "\"\"", true)
+            if (index > 0) addTextSegment(separator)
+            addTextSegment("$name: ")
+            addVariableSegment("value$index")
+            addVariable("value$index", "", "\"\"", true)
         }
-        template.addEndVariable()
-        if (needsComma) template.addTextSegment(",")
-        manager.startTemplate(context.editor, template)
+        addEndVariable()
+        if (needsComma) addTextSegment(",")
     }
 
     private fun insertFieldSeparator(context: InsertionContext) {
@@ -105,8 +144,17 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
 }
 
 class BloodDotHandler : TypedHandlerDelegate() {
+    private val effectPrefix = Regex("""\b(?:needs|fails)(?:\s*\{(?:[^{}]*,)?)?\s*$""")
+
     override fun checkAutoPopup(charTyped: Char, project: Project, editor: Editor, file: PsiFile): Result {
-        if (charTyped != '.' || file !is BloodFile) return Result.CONTINUE
+        if (file !is BloodFile) return Result.CONTINUE
+        if (charTyped != '.') {
+            if (charTyped != ' ' && charTyped != '{') return Result.CONTINUE
+            val end = editor.caretModel.offset
+            val doc = editor.document
+            val start = doc.getLineStartOffset(doc.getLineNumber(end))
+            if (!effectPrefix.containsMatchIn(doc.charsSequence.subSequence(start, end))) return Result.CONTINUE
+        }
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
         return Result.STOP
     }

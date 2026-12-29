@@ -1,0 +1,4 @@
+priv fn example(mut counts: Map<str, u64>) {
+    let name = "tea"
+    let count = counts.remove(name)
+}

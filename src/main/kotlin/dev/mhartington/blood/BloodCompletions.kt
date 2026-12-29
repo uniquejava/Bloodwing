@@ -3,21 +3,30 @@ package dev.mhartington.blood
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.TokenType
 
+private val unresolved = Regex("""\b[TKVE_]\b""")
+private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
 private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
+private val effectClauses = setOf("needs", "fails")
 
 /** A per-request snapshot. Keep incomplete expressions local and never consult the index or disk. */
 internal class BloodCompletions(source: CharSequence, start: Int) {
     private val words = mutableListOf<String>()
+    private val bindingEnds = mutableMapOf<Int, Int>()
+    private val stringEnds = mutableMapOf<Int, Int>()
     private val lineSeparators = mutableSetOf<Int>()
     private var caret = 0
     private var lastLineSeparator = -1
     private var editedWord = -1
     private val globals = linkedMapOf<String, Suggestion>()
     private val types = linkedMapOf<String, Suggestion>()
+    private val effectBraces = mutableSetOf<Int>()
+    private val serviceDeclarations = mutableSetOf<Int>()
+    private var inSignature = false
     private val declarationColons = mutableSetOf<Int>()
     private data class StructFields(val entries: List<Suggestion>, val defaults: Set<String>)
     private val fields = mutableMapOf<String, StructFields>()
     private val methods = mutableMapOf<String, MutableList<Suggestion>>()
+    private val membersByType = mutableMapOf<String, List<Suggestion>>()
     private val associated = mutableMapOf<String, MutableList<Suggestion>>()
     private val parameters = mutableMapOf<Int, List<Suggestion>>()
     private val scopes = mutableListOf(mutableMapOf<String, Suggestion>())
@@ -25,6 +34,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     init {
         val lexer = BloodLexer()
         lexer.start(source)
+        val strings = ArrayDeque<Int>()
         var canEndValue = false
         while (true) {
             val kind = lexer.tokenType ?: break
@@ -38,11 +48,33 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             } else if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
                 if (lexer.tokenStart == start) editedWord = words.size
                 val text = lexer.tokenText
+                if (kind == BloodTokenTypes.KEYWORD) {
+                    when (text) {
+                        in effectClauses -> effectBraces.add(words.size + 1)
+                        "service", "bundle" -> serviceDeclarations.add(words.size)
+                    }
+                }
                 canEndValue = when (kind) {
                     BloodTokenTypes.COLON, BloodTokenTypes.DOT -> false
                     BloodTokenTypes.OPERATOR -> text == "?"
                     BloodTokenTypes.KEYWORD -> text == "true" || text == "false" || text == "self"
                     else -> true
+                }
+                if (words.lastOrNull() == "let" && text !in BloodWords.RESERVED &&
+                    (text.first().isLetter() || text.first() == '_')
+                ) bindingEnds[words.size] = lexer.tokenEnd
+                when (kind) {
+                    BloodTokenTypes.STRING_START -> strings.addLast(if (text.startsWith('"')) words.size else -1)
+                    BloodTokenTypes.STRING_END -> {
+                        val open = strings.removeLast()
+                        if (open >= 0) stringEnds[open] = words.size
+                    }
+                    BloodTokenTypes.STRING -> if (strings.isEmpty() && text.startsWith('r')) {
+                        val quote = text.indexOf('"')
+                        if (quote > 0 && text.length > quote * 2 && text.endsWith("\"" + "#".repeat(quote - 1))) {
+                            stringEnds[words.size] = words.size
+                        }
+                    }
                 }
                 // Opaque literals cannot introduce declarations. Interpolation holes still contain real code.
                 when {
@@ -61,8 +93,13 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun base(type: String) = type.substringBefore('<').substringAfterLast('.')
     private fun binding(name: String) = scopes.asReversed().firstNotNullOfOrNull { it[name] }
 
-    fun suggestions(allowFill: Boolean): List<Suggestion> {
+    fun collectTypeHints(emit: (Int, String) -> Unit) {
+        if (bindingEnds.isNotEmpty()) readBindings(emit)
+    }
+
+    private fun readBindings(emit: ((Int, String) -> Unit)? = null) {
         for (i in words.indices) {
+            ProgressManager.checkCanceled()
             when (word(i)) {
                 "struct", "enum", "type" -> {
                     // Unlike struct and enum, type can also be an ordinary name.
@@ -80,6 +117,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             }
         }
         for (i in 0 until caret) {
+            ProgressManager.checkCanceled()
             when (word(i)) {
                 "{" -> {
                     val scope = parameters[i].orEmpty().associateByTo(mutableMapOf()) { it.name }
@@ -102,10 +140,27 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                         else -> ""
                     }
                     scopes.last()[name] = Suggestion(name, type)
+                    if (emit != null && word(i + 2) == "=" && type.isNotEmpty() && !unresolved.containsMatchIn(type)) {
+                        bindingEnds[i + 1]?.let { emit(it, type) }
+                    }
                 }
             }
         }
-        if (word(caret - 1) == ".") return members(caret - 2)
+    }
+
+    fun suggestions(allowFill: Boolean, effectsOnly: Boolean = false): List<Suggestion> {
+        readBindings()
+        val open = enclosingDelimiter()
+        val clause = if (word(open) == "{" && open in effectBraces) word(open - 1) else null
+        if (word(caret - 1) == ".") return members(caret - 2, clause)
+        if (clause != null) return listOf(Suggestion("std", "namespace")) + effects(clause)
+        val previous = word(caret - 1)
+        val next = if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) caret + 1 else caret
+        val addBraces = inSignature && !hasEffectList(next)
+        if (addBraces && previous in effectClauses) {
+            return effects(previous).map { it.copy(snippet = Snippet.EFFECT_VALUE) }
+        }
+        if (effectsOnly) return emptyList()
         if (isVisibilityModifier(caret - 1)) {
             return listOf(
                 "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",
@@ -119,8 +174,28 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         initializerFields(allowFill)?.let { return it }
         val names = scopes.asReversed().flatMap { it.values } + globals.values + types.values
         val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
-            setOf("pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
-        return (names + keywords.map { Suggestion(it) }).distinctBy { it.name }.filter { it.name.isNotEmpty() }
+            setOf("std", "pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
+        val items = names + keywords.map { name ->
+            val expand = addBraces && name in effectClauses
+            Suggestion(name, snippet = if (expand) Snippet.EFFECT_KEYWORD else null)
+        }
+        val ordinary = items.distinctBy { it.name }.filter { it.name.isNotEmpty() }
+        if (word(caret) != "p" || caret != editedWord || binding("std") != null || names.any { it.name == "p" }) return ordinary
+        if (word(open) != "{" || word(open - 2) in listOf("struct", "enum", "service", "trait", "bundle")) return ordinary
+        if (previous !in listOf("{", ";", "=>") && lastLineSeparator != caret) return ordinary
+        return ordinary + Suggestion("p", snippet = Snippet.PRINT_LINE)
+    }
+
+    private fun effects(clause: String): List<Suggestion> {
+        if (clause == "fails") return BloodStd.errors + types.values
+        return BloodStd.services + serviceDeclarations.map { i -> Suggestion(word(i + 1), word(i)) }
+    }
+
+    // When inserting a clause before the function body, leave the body's braces alone.
+    private fun hasEffectList(next: Int): Boolean {
+        if (word(next) != "{") return false
+        val close = forEachTopLevel(next + 1) {}
+        return word(close) == "}" && word(close + 1) in listOf("{", "fails", "requires", "ensures", ";")
     }
 
     private fun isVisibilityModifier(i: Int): Boolean {
@@ -251,7 +326,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     }
 
     // Walk back over complete calls, then resolve each field or call from left to right.
-    private fun members(end: Int): List<Suggestion> {
+    private fun members(end: Int, clause: String?): List<Suggestion> {
         val chain = ArrayDeque<Int>()
         var root = end
         while (true) {
@@ -274,10 +349,12 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 if (binding(word(root)) != null) return emptyList()
                 instanceMembers(globals[word(root)]?.type.orEmpty())
             }
-            word(root) == "std" && binding("std") == null && chain.isNotEmpty() -> {
-                val owner = chain.removeFirst()
-                if (word(owner + 1) == "(") return emptyList()
-                BloodMembers.constructors[word(owner)].orEmpty()
+            word(root) == "std" && binding("std") == null -> {
+                val path = StringBuilder("std")
+                while (chain.isNotEmpty() && word(chain.first() + 1) != "(") {
+                    path.append('.').append(word(chain.removeFirst()))
+                }
+                BloodStd.members(path.toString(), clause)
             }
             else -> binding(word(root))?.let { instanceMembers(it.type) } ?: staticMembers(word(root))
         }
@@ -291,9 +368,11 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
 
     private fun instanceMembers(type: String): List<Suggestion> {
         if (!isLocalOrStandard(type)) return emptyList()
-        val owner = base(type)
-        val values = fields[owner]?.entries ?: BloodMembers.instanceMethods(owner, type)
-        return values + methods[owner].orEmpty()
+        return membersByType.getOrPut(type) {
+            val owner = base(type)
+            val values = fields[owner]?.entries ?: BloodMembers.instanceMethods(owner, type)
+            values + methods[owner].orEmpty()
+        }
     }
 
     private fun staticMembers(owner: String) =
@@ -314,7 +393,11 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 "\${" -> expected.addLast("end-hole")
                 "]", ")", "}", "end-hole" -> {
                     if (expected.isEmpty()) {
-                        val valid = if (index) token == "]" && i > open + 1 else token == ")"
+                        val valid = when {
+                            index -> token == "]" && i > open + 1
+                            word(open) == "{" -> token == "}"
+                            else -> token == ")"
+                        }
                         return if (valid) i else -1
                     }
                     if (expected.removeLast() != token) return -1
@@ -340,18 +423,80 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         return '.' !in owner || owner.removePrefix("std.") in BloodMembers.instances
     }
 
-    private fun inferredType(i: Int): String = when {
-        word(i) == "\"" -> "str"
-        word(i + 1) == "[" && i + 1 !in lineSeparators -> {
-            val close = elementIndexClose(i + 1)
-            if (close >= 0 && (close + 1 in lineSeparators || word(close + 1) in listOf(";", "}", ""))) {
-                indexedType(i)
-            } else ""
+    // Resolve the entire initializer. A known prefix alone (e.g. name in name.len()) is insufficient.
+    private fun inferredType(start: Int): String {
+        var i = start
+        val root = word(i)
+        val stringEnd = stringEnds[i]
+        val local = binding(root)
+        var type = when {
+            stringEnd != null -> {
+                i = stringEnd + 1
+                "str"
+            }
+            root == "true" || root == "false" -> {
+                i++
+                "bool"
+            }
+            root.firstOrNull()?.isDigit() == true || root == "-" -> {
+                if (root == "-") i++
+                val (number, suffix) = numericLiteral.matchEntire(word(i++))?.destructured ?: return ""
+                when {
+                    suffix in BloodWords.SCALARS -> suffix
+                    '.' in number || (!number.startsWith("0x", true) && 'e' in number.lowercase()) -> "f64"
+                    root == "-" -> "i64"
+                    else -> "u64"
+                }
+            }
+            word(i + 1) == "[" && i + 1 !in lineSeparators -> {
+                i = elementIndexClose(i + 1) + 1
+                if (i == 0) return ""
+                indexedType(start)
+            }
+            local != null -> {
+                i++
+                local.type
+            }
+            word(i + 1) == "(" && root in globals -> {
+                i = closingDelimiter(i + 1) + 1
+                globals.getValue(root).type
+            }
+            word(i + 1) == "{" && root in fields -> {
+                i = closingDelimiter(i + 1) + 1
+                root
+            }
+            root in BloodMembers.constructors && (word(i + 1) == "<" || word(i + 3) == "<") -> {
+                // Both Map<K, V>.new() and Map.new<K, V>() are valid.
+                val beforeDot = word(i + 1) == "<"
+                val open = if (beforeDot) i + 1 else i + 3
+                val end = typeArgumentsEnd(open)
+                val dot = if (beforeDot) end else i + 1
+                val call = if (beforeDot) end + 2 else end
+                if (word(end - 1) != ">" || word(dot) != "." || word(call) != "(" ||
+                    BloodMembers.constructors.getValue(root).none { it.name == word(dot + 1) }
+                ) return ""
+                i = closingDelimiter(call) + 1
+                root + typeText(open, end)
+            }
+            word(i + 1) == "." && word(i + 3) == "(" -> {
+                val method = staticMembers(root).find { it.name == word(i + 2) } ?: return ""
+                i = closingDelimiter(i + 3) + 1
+                method.type
+            }
+            else -> return ""
         }
-        word(i + 1) == "(" -> globals[word(i)]?.type.orEmpty()
-        word(i + 1) == "{" && word(i) in fields -> word(i)
-        word(i + 1) == "." -> staticMembers(word(i)).find { it.name == word(i + 2) }?.type.orEmpty()
-        else -> binding(word(i))?.type.orEmpty()
+        while (i > 0 && type.isNotEmpty()) {
+            if (word(i) == "?") i++
+            if (word(i) != ".") {
+                return if (i in lineSeparators || word(i) in listOf(";", "}", "", "end-hole")) type else ""
+            }
+            val called = word(i + 2) == "("
+            val member = instanceMembers(type).find { it.name == word(i + 1) && (it.args != null) == called }
+                ?: return ""
+            type = member.type.substringBefore(" fails ")
+            i = if (called) closingDelimiter(i + 2) + 1 else i + 2
+        }
+        return ""
     }
 
     private fun readFunction(i: Int) {
@@ -377,12 +522,14 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         }
         while (j < words.size && word(j) != "fn" && word(j) != ";" && word(j) != "}") {
             if (word(j) == "{") {
-                if (word(j - 1) !in listOf("needs", "fails")) {
+                if (word(j - 1) !in effectClauses) {
                     parameters[j] = args
                     return
                 }
+                effectBraces.add(j)
                 while (j < words.size && word(j) != "}") j++
             }
+            if (j + 1 == caret) inSignature = true
             j++
         }
     }
@@ -403,17 +550,24 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
 
     private fun typeAt(from: Int): String {
         val first = if (word(from) == "view") from + 1 else from
-        if (first >= words.size) return ""
+        val initial = word(first).firstOrNull() ?: return ""
+        if (!initial.isLetter() && initial != '_') return ""
         var i = first + 1
         while (word(i) == "." && i + 1 < words.size) i += 2
-        if (word(i) == "<") i = typeArgumentsEnd(i)
-        return words.subList(first, i).joinToString("") {
+        if (word(i) == "<") {
+            i = typeArgumentsEnd(i)
+            if (word(i - 1) != ">") return ""
+        }
+        return typeText(first, i)
+    }
+
+    private fun typeText(from: Int, end: Int) =
+        words.subList(from, end).joinToString("") {
             when (it) {
                 ",", "view" -> "$it "
                 else -> it
             }
         }
-    }
 
     private fun typeArgumentsEnd(open: Int): Int {
         var i = open

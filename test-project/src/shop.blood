@@ -122,3 +122,17 @@ test "fill required fields" {
     assert order.units + spare.units == 3
     assert !order.packed
 }
+
+// Replace the whole needs clause with ne and accept needs. Choose std.sys.Stdio in the braces.
+// In the body, try std. then sys. then Stdio. to see write_out and its parameter.
+// Or clear the line, type p and press Enter. Type $sku and press Tab to finish the call.
+priv fn print_sku(sku: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$sku\n")?
+}
+
+test "print one SKU per line" {
+    provide { std.sys.Stdio.Capture } {
+        print_sku("tea")?
+        assert std.sys.Stdio.Capture.stdout_text()? == "tea\n"
+    }
+}

@@ -451,6 +451,71 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertDoesntContain(names("fn f(std: str) { std.Vec.<caret> }"), "new", "with_capacity")
     }
 
+    fun testEffectLists() {
+        val header = "service Prices {}\nbundle Shop = { Prices }\nstruct Bad {}\nfn f(x: str) "
+        val services = names(header + "needs { <caret> } {}")
+        assertContainsElements(services, "Prices", "Shop", "std", "std.sys.Stdio", "std.sys.Fs", "std.tasks.Tasks")
+        assertDoesntContain(services, "x", "Bad", "let", "f", "std.sys.IoError")
+        val sys = names(header + "needs { Prices, // more\n std.sys.<caret>")
+        assertContainsElements(sys, "Stdio", "Fs", "Env", "Clock")
+        assertDoesntContain(sys, "IoError", "Host", "command")
+        val errors = names(header + "needs { Prices } fails { <caret> } {}")
+        assertContainsElements(errors, "std.sys.IoError", "std.Malformed", "Bad")
+        assertDoesntContain(errors, "Prices", "std.sys.Stdio", "return")
+        complete(header + "needs { Prices, Std<caret> } {}", "std.sys.Stdio", header + "needs { Prices, std.sys.Stdio<caret> } {}")
+        complete(header + "fails { std.sys.Io<caret> } {}", "IoError", header + "fails { std.sys.IoError<caret> } {}")
+    }
+
+    fun testEffectKeywordsAndOrdinaryNames() {
+        complete("fn f() ne<caret>", "needs", "fn f() needs { <caret> }")
+        complete("fn f() ne<caret> {}", "needs", "fn f() needs { <caret> } {}")
+        complete("fn f() -> Vec<str> ne<caret> fails { Bad } {}", "needs", "fn f() -> Vec<str> needs { <caret> } fails { Bad } {}")
+        complete("fn f() needs { Prices } fa<caret>", "fails", "fn f() needs { Prices } fails { <caret> }")
+        complete("fn f() fa<caret> { work() }", "fails", "fn f() fails { <caret> } { work() }")
+        complete("fn f() ne<caret> { Prices } {}", "needs", "fn f() needs<caret> { Prices } {}")
+        val code = "fn f(needs: bool) { if needs { <caret> } }"
+        assertContainsElements(names(code), "needs", "let", "return")
+        complete("fn f(needs: str) { ne<caret> }", "needs", "fn f(needs: str) { needs<caret> }")
+    }
+
+    fun testStdPathsAndCalls() {
+        assertContainsElements(names("fn f() { std.<caret> }"), "sys", "tasks", "text", "Vec", "Map", "Set")
+        assertContainsElements(names("fn f() { std.sys.<caret> }"), "Stdio", "Fs", "IoError", "Env")
+        assertContainsElements(names("fn f() { std.sys.Fs.<caret> }"), "read", "read_text", "write")
+        assertContainsElements(names("fn f() { std.text.join(parts, sep).<caret> }"), "trim", "len")
+        assertContainsElements(names("fn f() { \"\${std.sys.Stdio.<caret>}\" }"), "write_out", "eprintln")
+        val code = "fn f() { std.sys.Stdio.<caret> }"
+        myFixture.configureByText("main.blood", code)
+        val display = LookupElementPresentation()
+        myFixture.completeBasic().first { it.lookupString == "write_out" }.renderElement(display)
+        assertEquals("(bytes: [u8])", display.tailText)
+        assertEquals("fails { std.sys.IoError }", display.typeText)
+        complete("fn f() { std.sys.Stdio.wr<caret>(msg)? }", "write_out", "fn f() { std.sys.Stdio.write_out(<caret>msg)? }")
+    }
+
+    fun testStdShadowingAndUnknownPaths() {
+        val local = names("fn f(std: str) { std.<caret> }")
+        assertContainsElements(local, "trim", "len")
+        assertDoesntContain(local, "sys", "Vec")
+        for (line in listOf(
+            "let std = false\nstd.sys.", "a.std.sys.", "std.unknown.", "std.sys().", "std.sys.Stdio().",
+            "// std.sys.", "\"std.sys.",
+        )) {
+            assertDoesntContain(names("fn f() { $line<caret>\n}"), "Stdio", "write_out", "sys")
+        }
+    }
+
+    fun testPrintTemplateRespectsContext() {
+        val header = "struct Row { name: str }\nfn f(s: str) { "
+        for (line in listOf("s.p", "let x: p", "Row { p", "let p", "foo(p", "// p", "\"p", "let std = s\np")) {
+            assertFalse(line, "p" in names(header + line + "<caret> }"))
+        }
+        assertFalse("p" in names("pub p<caret>"))
+        assertFalse("p" in names("struct Record { p<caret> }"))
+        assertFalse("p" in names("fn f() needs { p<caret> }"))
+        complete("fn f(p: str) { p<caret> }", "p", "fn f(p: str) { p<caret> }")
+    }
+
     fun testNamesAndConstructors() {
         assertContainsElements(names("fn average(xs: Vec<u64>) { let count = 1\n <caret> }"), "average", "count", "xs", "let", "str")
         assertContainsElements(names("fn f() { Vec.<caret> }"), "new", "with_capacity")
@@ -461,6 +526,80 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testStdPopupThroughWriteOut() {
+        val code = "fn f() { std<caret> }"
+        myFixture.configureByText("main.blood", code)
+        type(".")
+        assertContainsElements(lookup.items.map { it.lookupString }, "sys", "Vec")
+        type("sy\n.")
+        assertContainsElements(lookup.items.map { it.lookupString }, "Stdio", "Fs")
+        type("Stdi\n.")
+        assertContainsElements(lookup.items.map { it.lookupString }, "write_out", "read_in", "eprintln")
+        type("write_o\n")
+        myFixture.checkResult(code.replace("<caret>", ".sys.Stdio.write_out(<caret>)"))
+    }
+
+    fun testNeedsPopup() {
+        myFixture.configureByText("main.blood", "fn f() <caret>")
+        type("nee\n")
+        myFixture.checkResult("fn f() needs { <caret> }")
+        assertContainsElements(lookup.items.map { it.lookupString }, "std.sys.Stdio", "std.sys.Fs")
+        type("std.")
+        assertContainsElements(lookup.items.map { it.lookupString }, "sys", "tasks")
+        type("sys.Stdi\n")
+        myFixture.checkResult("fn f() needs { std.sys.Stdio<caret> }")
+    }
+
+    fun testTypedNeedsAndFails() {
+        myFixture.configureByText("main.blood", "fn f() <caret>")
+        type("needs ")
+        assertContainsElements(lookup.items.map { it.lookupString }, "std.sys.Stdio", "std.sys.Fs")
+        type("Stdi\n")
+        myFixture.checkResult("fn f() needs { std.sys.Stdio }<caret>")
+        type(" fails ")
+        assertContainsElements(lookup.items.map { it.lookupString }, "std.sys.IoError", "std.NotFound")
+        type("IoE\n")
+        myFixture.checkResult("fn f() needs { std.sys.Stdio } fails { std.sys.IoError }<caret>")
+    }
+
+    fun testManualEffectBraces() {
+        myFixture.configureByText("main.blood", "fn f() <caret>")
+        type("needs { ")
+        assertContainsElements(lookup.items.map { it.lookupString }, "std.sys.Stdio")
+        type("Fs\n, ")
+        assertContainsElements(lookup.items.map { it.lookupString }, "std.sys.Stdio")
+        type("Stdi\n")
+        myFixture.checkResult("fn f() needs { std.sys.Fs, std.sys.Stdio<caret>}")
+    }
+
+    fun testStdPathTypedFromScratch() {
+        myFixture.configureByText("main.blood", "fn f() { <caret> }")
+        type("std.sys.Stdio.write_o\n")
+        myFixture.checkResult("fn f() { std.sys.Stdio.write_out(<caret>) }")
+    }
+
+    fun testPrintLinePopup() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = "fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    if true {\n        <caret>\n    }\n}"
+        for (accept in listOf("\n", "\t")) {
+            myFixture.configureByText("main.blood", code)
+            type("p")
+            val display = LookupElementPresentation()
+            lookup.currentItem!!.renderElement(display)
+            assertTrue(display.tailText.orEmpty().contains("std.sys.Stdio.write_out"))
+            type(accept)
+            myFixture.checkResult(code.replace("<caret>", "std.sys.Stdio.write_out(\"<caret>\\n\")?"))
+            type("hello\t")
+            myFixture.checkResult(code.replace("<caret>", "std.sys.Stdio.write_out(\"hello\\n\")?<caret>"))
+        }
+    }
+
+    fun testKeepTypingAfterP() {
+        myFixture.configureByText("main.blood", "fn price() -> u64 {}\nfn f() { <caret> }")
+        type("pri\n")
+        myFixture.checkResult("fn price() -> u64 {}\nfn f() { price()<caret> }")
+    }
+
     fun testCallChainPopup() {
         val code = "struct Student { name: str, score: u64 }\nfn first() -> Student {}\nfn f() { first()<caret> }"
         myFixture.configureByText("main.blood", code)

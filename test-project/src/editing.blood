@@ -54,3 +54,13 @@ test "the editing samples are real Blood" {
     assert six() == 6
     assert help().starts_with("usage")
 }
+
+// 12. In Settings > Editor > Inlay Hints > Types, toggle Blood.
+//     Look for : str after name and : Option<u64> after count. The explicit Map stays unchanged.
+test "local variable type hints" {
+    let counts: Map<str, u64> = Map.new()
+    let name = "tea"
+    counts.insert("tea", 3)
+    let count = counts.remove(name)
+    assert count == .Some(3)
+}

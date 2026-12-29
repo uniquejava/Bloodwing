@@ -14,7 +14,8 @@
 
 These features work without the Blood toolchain.
 
-- **Code completion** suggests names, types, and members from the current file. It follows chained calls and can fill all required struct fields in one step.
+- **Code completion** suggests names, types, and members from the current file. It follows chained calls and can fill all required struct fields in one step. It also completes `std` paths, `needs` services, and `fails` error types. Complete `p` to insert a print statement.
+- **Type hints** show inferred types alongside unannotated `let` bindings.
 - **Syntax highlighting** covers nested string interpolation. The editor also supports folding, comment toggling, and bracket pairing.
 - **Formatting** works on a selection or an entire file with the IDE’s **Reformat Code** action.
 
