@@ -179,17 +179,18 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         else -> 0
     }
 
-    /** Visit only direct children, including in incomplete lists and nested field defaults. */
-    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit) {
+    /** Visit direct children and return the closing delimiter or the point where scanning stopped. */
+    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit): Int {
         var depth = 0
         for (i in from until words.size) {
             val change = nestingChange(i)
             if (depth == 0) {
-                if (change < 0 || word(i) == "fn" || word(i) == ";") return
+                if (change < 0 || word(i) == "fn" || word(i) == ";") return i
                 visit(i)
             }
             depth += change
         }
+        return words.size
     }
 
     private fun enclosingDelimiter(end: Int = caret): Int {
@@ -235,9 +236,13 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun members(end: Int): List<Suggestion> {
         var root = end
         while (word(root - 1) == ".") root -= 2
-        val name = word(root)
-        val value = binding(name) ?: return staticMembers(word(end))
-        var type = value.type
+        var type = if (word(root) == "]") {
+            val open = enclosingDelimiter(root)
+            if (word(open - 2) == "." || indexEnd(open) != root) return emptyList()
+            indexedType(open - 1)
+        } else {
+            binding(word(root))?.type ?: return staticMembers(word(end))
+        }
         for (i in root + 2..end step 2) {
             type = fields[base(type)]?.find { it.name == word(i) }?.type ?: return emptyList()
         }
@@ -249,8 +254,31 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun staticMembers(owner: String) =
         BloodMembers.constructors[owner].orEmpty() + associated[owner].orEmpty()
 
+    private fun indexEnd(open: Int): Int {
+        if (word(open) != "[" || open in lineSeparators) return -1
+        val close = forEachTopLevel(open + 1) { i ->
+            // A range selects a slice, not an element.
+            when (word(i)) {
+                "..", "..=", "...", "," -> return -1
+            }
+        }
+        return if (close > open + 1 && close < caret && word(close) == "]") close else -1
+    }
+
+    private fun indexedType(receiver: Int): String {
+        val type = binding(word(receiver))?.type ?: return ""
+        if (base(type) != "Vec" || !type.endsWith(">")) return ""
+        return type.substringAfter('<').dropLast(1)
+    }
+
     private fun inferredType(i: Int): String = when {
         word(i) == "\"" -> "str"
+        word(i + 1) == "[" && i + 1 !in lineSeparators -> {
+            val close = indexEnd(i + 1)
+            if (close >= 0 && (close + 1 in lineSeparators || word(close + 1) in listOf(";", "}", ""))) {
+                indexedType(i)
+            } else ""
+        }
         word(i + 1) == "(" -> globals[word(i)]?.type.orEmpty()
         word(i + 1) == "{" && word(i) in fields -> word(i)
         word(i + 1) == "." -> staticMembers(word(i)).find { it.name == word(i + 2) }?.type.orEmpty()

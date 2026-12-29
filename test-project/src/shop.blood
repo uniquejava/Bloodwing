@@ -76,3 +76,14 @@ test "completion example" {
     // Type "tea", then a comma. Basic Completion offers qty and status. Pick qty with Tab and type 2.
     assert first_qty([Line { sku: "tea", qty: 2 }]) == .Some(2)
 }
+
+test "completion after indexing a Vec" {
+    let lines: Vec<Line> = [Line { sku: " tea ", qty: 2 }]
+    // Retype the dot after [0]. Choose sku from the Line fields, then type .tr and accept trim().
+    // The caret should land after (). Only lines itself offers the Vec methods push and len.
+    assert lines[0].sku.trim() == "tea"
+    let i: u64 = 0
+    let first = lines[i]
+    // Retype the dot after first to see the same Line fields.
+    assert first.qty == 2
+}

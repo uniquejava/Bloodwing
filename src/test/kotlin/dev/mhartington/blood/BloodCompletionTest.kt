@@ -248,6 +248,53 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertFalse("new" in members)
     }
 
+    fun testIndexedFieldChain() {
+        val header = student + "fn f(classroom: Vec<Student>) { let i: u64 = 0\n"
+        assertEquals(setOf("name", "score"), names(header + "classroom[i].<caret> }"))
+        assertContainsElements(names(header + "classroom[i].name.<caret> }"), "trim", "len")
+        for (parens in listOf("", "()")) {
+            val code = header + "classroom[i].name.tr<caret>$parens }"
+            complete(code, "trim", header + "classroom[i].name.trim()<caret> }")
+        }
+    }
+
+    fun testIndexedElementBindingAndShadowing() {
+        val header = student + "fn f(classroom: Vec<Student>, i: u64) { let first = classroom[i]\n"
+        val shadow = "{ let first = \"other\"\n"
+        assertEquals(setOf("name", "score"), names(header + "first.<caret> }"))
+        assertContainsElements(names(header + shadow + "first.<caret> } }"), "trim", "len")
+        assertEquals(setOf("name", "score"), names(header + shadow + "} first.<caret> }"))
+        assertContainsElements(names(header + "classroom.<caret> }"), "push", "len")
+    }
+
+    fun testIndexedElementInInterpolationAndNestedIndex() {
+        val header = student + "fn f(classroom: Vec<Student>, ids: Vec<u64>) { "
+        val access = "classroom[pick(ids[0], \"]\") // ]\n].<caret>"
+        assertEquals(setOf("name", "score"), names(header + "\"\${$access}\" }"))
+        for (literal in listOf("// classroom[0].<caret>", "\"classroom[0].<caret>\"")) {
+            assertDoesntContain(names(header + literal + "\n}"), "name", "score")
+        }
+    }
+
+    fun testIndexedBindingRequiresCompleteAccess() {
+        val header = student + "fn f(classroom: Vec<Student>) { let x = "
+        for (value in listOf("classroom[0", "classroom[]", "classroom[0].score", "classroom[0] == other")) {
+            val items = names(header + value + "\n x.<caret> }")
+            assertDoesntContain(items, "name", "score", "push", "len")
+        }
+    }
+
+    fun testIndexedReceiverMustBeAKnownVecAccess() {
+        val header = student + "fn f(classroom: Vec<Student>, group: Set<Student>, xs: Vec<Unknown>) { "
+        for (value in listOf(
+            "classroom[0", "classroom[]", "classroom\n[0]", "other.classroom[0]", "[classroom]",
+            "xs[0]", "missing[0]", "group[0]", "classroom[0..1]", "classroom[0, 1]",
+        )) {
+            val items = names(header + value + ".<caret> }")
+            assertDoesntContain(items, "name", "score", "push", "len")
+        }
+    }
+
     fun testLoopFields() {
         val code = "struct Student { name: str, score: u64 }\nfn f(xs: Vec<Student>) { for student in xs { student.<caret> } }"
         val fields = names(code)
@@ -277,6 +324,20 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testIndexedElementPopupShowsFieldTypes() {
+        val code = "struct Student { name: str, score: u64 }\nfn f(classroom: Vec<Student>) { classroom[0]<caret> }"
+        myFixture.configureByText("main.blood", code)
+        type(".")
+        val fields = lookup.items.associate { item ->
+            val presentation = LookupElementPresentation()
+            item.renderElement(presentation)
+            item.lookupString to presentation.typeText
+        }
+        assertEquals(mapOf("name" to "str", "score" to "u64"), fields)
+        type("na\n")
+        myFixture.checkResult(code.replace("<caret>", ".name<caret>"))
+    }
+
     fun testTypePopupOmitsMatchingValues() {
         val code = "struct Student {}\nfn study() {}\nfn f(stuff: str) { let x: Vec<<caret>> = [] }"
         myFixture.configureByText("main.blood", code)
