@@ -1,5 +1,7 @@
 # GitHub Issues
 
+Write new issue titles and bodies in English by default.
+
 Track Bloodwing specs and tickets in [uniquejava/Bloodwing](https://github.com/uniquejava/Bloodwing/issues). This checkout also has an upstream remote. Always pass `--repo uniquejava/Bloodwing` to `gh` when working on this project.
 
 - Check for related work with `gh issue list --repo uniquejava/Bloodwing --state all`. Reuse the existing issue for follow-ups to the same requirement.
