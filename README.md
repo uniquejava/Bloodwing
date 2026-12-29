@@ -23,13 +23,15 @@ For diagnostics, hover information, and navigation, install the Blood toolchain.
 
 ## Installation
 
-Clone the repository and build the plugin from the project root with JDK 21.
+1. Sign in to GitHub and open the latest successful [CI run on `main`](https://github.com/uniquejava/Bloodwing/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess).
+2. Under **Artifacts**, download `Bloodwing-0.1.2.zip`. Keep the ZIP intact. These unsigned development builds are available for 30 days.
+3. In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the downloaded ZIP. If you have the original **Blood** plugin or **Bloodwing 0.1.1** installed, uninstall it first.
+
+To build the same ZIP from source, run this command from the project root with JDK 21 and select the ZIP in `build/distributions/` in step 3.
 
 ```sh
 ./gradlew -Pversion=0.1.2 buildPlugin
 ```
-
-In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select `build/distributions/Bloodwing-0.1.2.zip`. If you have the original **Blood** plugin or **Bloodwing 0.1.1** installed, uninstall it first.
 
 ## Development
 

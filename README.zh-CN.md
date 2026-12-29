@@ -23,13 +23,15 @@
 
 ## 安装
 
-克隆仓库后，在项目根目录使用 JDK 21 构建插件。
+1. 登录 GitHub，打开 [`main` 分支最近一次成功的 CI 构建](https://github.com/uniquejava/Bloodwing/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)。
+2. 在 **Artifacts** 下下载 `Bloodwing-0.1.2.zip`，无需解压。开发版未经签名，每份构建保留 30 天。
+3. 在 **设置 → 插件 → ⚙ → 从磁盘安装插件** 中选择下载的 ZIP。如果装过原版 **Blood** 或 **Bloodwing 0.1.1**，请先卸载旧插件。
+
+也可以在项目根目录使用 JDK 21 从源码构建，然后在第 3 步选择 `build/distributions/` 下的 ZIP。
 
 ```sh
 ./gradlew -Pversion=0.1.2 buildPlugin
 ```
-
-在 **设置 → 插件 → ⚙ → 从磁盘安装插件** 中选择 `build/distributions/Bloodwing-0.1.2.zip`。如果装过原版 **Blood** 或 **Bloodwing 0.1.1**，请先卸载旧插件。
 
 ## 开发
 

@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Download an installable Bloodwing ZIP from successful GitHub Actions builds on `main`.
 - Complete common `std.` paths and choose services in `needs` or error types in `fails`. At the start of a statement, type `p` and press Enter or Tab to print a line with `std.sys.Stdio.write_out`.
 - Show inferred local variable types after `let` names. Toggle them in **Editor → Inlay Hints → Types → Blood**.
 - Choose **Fill required fields** in an empty struct field position to insert missing required fields in declaration order. Tab moves through their values and skips fields with defaults.
