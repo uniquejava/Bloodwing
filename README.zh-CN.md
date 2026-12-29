@@ -6,6 +6,10 @@
 
 <p align="center">为 JetBrains IDE 提供 <a href="https://github.com/anomalyco/blood">Blood</a> 语言支持，适用于 2025.3 及更高版本。</p>
 
+![IntelliJ IDEA 中的 Bloodwing 显示语法高亮、推断出的 Map 类型和输入 p 后的补全列表](docs/images/bloodwing.png)
+
+<p align="center"><sub>开发版预览 · 变量类型提示与 <code>p</code> 打印语句补全</sub></p>
+
 ## 功能
 
 无需安装 Blood 工具链，即可使用以下功能。

@@ -6,6 +6,10 @@
 
 <p align="center"><a href="https://github.com/anomalyco/blood">Blood</a> language support for JetBrains IDEs 2025.3 and later.</p>
 
+![Bloodwing in IntelliJ IDEA showing syntax highlighting, an inferred Map type, and completion suggestions for p](docs/images/bloodwing.png)
+
+<p align="center"><sub>Development preview · Type hints and <code>p</code> completion for printing a line</sub></p>
+
 ## Features
 
 These features work without the Blood toolchain.
