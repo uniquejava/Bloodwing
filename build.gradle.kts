@@ -93,15 +93,28 @@ tasks.runIde {
     systemProperty("idea.trust.all.projects", "true")
 }
 
+// Re-scan on configuration cache hits. BloodLexerTest.corpus also reads files
+// under directories that Gradle's fileTree excludes by default.
+abstract class BloodCorpusFiles : ValueSource<List<File>, BloodCorpusFiles.Parameters> {
+    interface Parameters : ValueSourceParameters {
+        val root: DirectoryProperty
+    }
+
+    override fun obtain() = parameters.root.get().asFile.walk()
+        .filter { it.isFile && it.extension == "blood" }.toList()
+}
+
 tasks.test {
     // Optional: point at a checkout of anomalyco/blood to lex every .blood file in it.
     val corpus = providers.environmentVariable("BLOOD_CORPUS").getOrElse("")
     environment("BLOOD_CORPUS", corpus)
     inputs.property("bloodCorpus", corpus)
     if (corpus.isNotEmpty()) {
-        inputs.files(fileTree(corpus) { include("**/*.blood") })
+        val corpusFiles = providers.of(BloodCorpusFiles::class) {
+            parameters.root.set(file(corpus))
+        }
+        inputs.files(corpusFiles)
             .withPropertyName("bloodCorpusFiles")
-            .withPathSensitivity(PathSensitivity.RELATIVE)
-            .ignoreEmptyDirectories()
+            .withPathSensitivity(PathSensitivity.ABSOLUTE)
     }
 }

@@ -31,5 +31,5 @@ grep -E '<testsuite |Lexed ' build/test-results/test/TEST-dev.mhartington.blood.
 2. Export `BLOOD_CORPUS` pointing to a fresh temporary directory with just `src/a.blood` containing `// ok`. Expect one file to pass.
 3. Repeat unchanged, then add `notes.txt` and repeat. Expect `:test UP-TO-DATE` both times.
 4. Replace the contents of `src/a.blood` with `/*`. Expect `failures="1"`. Restore `// ok` and check that it passes again.
-5. Copy `src/a.blood` to `b.blood` in the temporary root. Expect two files to pass. Delete the copy and expect one again.
+5. In the temporary directory, create `.svn/` and copy `src/a.blood` to `.svn/b.blood`. Expect two files to pass, even though Gradle normally excludes `.svn/`. Delete the copy and expect one file again.
 6. Switch to a second temporary directory containing only a `.blood` file with `/*`. Expect a failure. Unset `BLOOD_CORPUS` and expect a skip.
