@@ -445,6 +445,12 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertContainsElements(names(header + "\"\${xs.<caret>}\" }"), "push", "len")
     }
 
+    fun testQualifiedConstructorsAndChaining() {
+        assertContainsElements(names("fn f() { std.Vec.<caret> }"), "new", "with_capacity")
+        assertContainsElements(names("fn f() { std.Vec.new().<caret> }"), "push", "len")
+        assertDoesntContain(names("fn f(std: str) { std.Vec.<caret> }"), "new", "with_capacity")
+    }
+
     fun testNamesAndConstructors() {
         assertContainsElements(names("fn average(xs: Vec<u64>) { let count = 1\n <caret> }"), "average", "count", "xs", "let", "str")
         assertContainsElements(names("fn f() { Vec.<caret> }"), "new", "with_capacity")

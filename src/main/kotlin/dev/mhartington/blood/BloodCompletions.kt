@@ -274,6 +274,11 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 if (binding(word(root)) != null) return emptyList()
                 instanceMembers(globals[word(root)]?.type.orEmpty())
             }
+            word(root) == "std" && binding("std") == null && chain.isNotEmpty() -> {
+                val owner = chain.removeFirst()
+                if (word(owner + 1) == "(") return emptyList()
+                BloodMembers.constructors[word(owner)].orEmpty()
+            }
             else -> binding(word(root))?.let { instanceMembers(it.type) } ?: staticMembers(word(root))
         }
         for (i in chain) {
