@@ -3,6 +3,7 @@ package io.github.uniquejava.bloodwing.project
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.Key
+import com.intellij.openapi.vfs.VFileProperty
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.TokenType
@@ -24,34 +25,40 @@ internal fun VirtualFile.bloodSources(): BloodSources? {
 }
 
 internal fun VirtualFile.packageSources(): BloodSources? {
-    val manifest = this
-    if (manifest.isDirectory) return null
-    val document = FileDocumentManager.getInstance().getDocument(manifest) ?: return null
+    if (isDirectory) return null
+    val document = FileDocumentManager.getInstance().getDocument(this) ?: return null
     val stamp = document.modificationStamp
     val revision = document.getUserData(manifestRevision)?.takeIf { it.stamp == stamp }
         ?: ManifestRevision(stamp, readSourceLayout(document.immutableCharSequence)).also { document.putUserData(manifestRevision, it) }
     val layout = revision.layout ?: return null
-    val base = manifest.parent
+    val base = parent ?: return null
     val root = if (layout.src.isEmpty()) base else base.findFileByRelativePath(layout.src) ?: return null
     if (generateSequence(root) { it.parent }.takeWhile { it != base }.any { it.hasWorkspaceManifest() }) return null
     // src is package-relative. Pathspecs in a workspace member are checkout-relative.
     // Keep the index scope at the package's source root in both cases.
     val implicit = layout.unloaded.isEmpty() && layout.batches.isEmpty()
-    val workspace = if (implicit) null else generateSequence(base) { it.parent }
-        .firstOrNull { it.hasWorkspaceManifest() }
-        ?.takeIf { it.findChild("workspace.blood")?.includesPackage(base, useEditor = true) == true }
+    val workspace = if (implicit) null else base.owningWorkspace()
     return BloodSources(base, workspace ?: base, root, layout.unloaded, layout.batches)
 }
 
 /** Only list one path segment per request. Never walk above the package directory. */
 internal fun VirtualFile.sourceDirectories(prefix: String): List<String> {
-    val base = prefix.substringBeforeLast('/', "")
-    if (prefix.startsWith('/') || ".." in base.split('/')) return emptyList()
-    val directory = if (base.isEmpty()) parent else parent?.findFileByRelativePath(base)
-    return directory?.children.orEmpty().filter { child ->
-        child.isDirectory && child.name.first() !in ".~-" && child.name.none { it <= ' ' || it in "\\:,@$\"" }
-    }.map { if (base.isEmpty()) it.name else "$base/" + it.name }
+    val base = prefix.take(prefix.lastIndexOf('/') + 1)
+    if (base.isNotEmpty() && !validSourcePath(base)) return emptyList()
+    var directory = parent ?: return emptyList()
+    for (segment in base.split('/')) {
+        if (segment.isEmpty() || segment == ".") continue
+        directory = directory.findChild(segment)?.takeIf { it.isSourceDirectory() } ?: return emptyList()
+    }
+    return directory.children.mapNotNull { child ->
+        (base + child.name).takeIf { child.isSourceDirectory() && validSourcePath(it) }
+    }
 }
+
+private fun VirtualFile.isSourceDirectory() = isDirectory && !`is`(VFileProperty.SYMLINK)
+
+private fun validSourcePath(path: String) = path.first() !in "/~-" && "//" !in path && ".." !in path.split('/') &&
+    path.none { it <= ' ' || it == '\u007f' || it in "\\:,@$\"" }
 
 internal class BloodSources(
     val packageDir: VirtualFile,

@@ -111,8 +111,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 continue
             } else if (item.initializerField) {
                 element = element.withInsertHandler { context, _ ->
-                    if (context.completionChar == ':') context.setAddCompletionChar(false)
-                    insertFieldSeparator(context)
+                    context.insertAfterName(": ")
                 }
             } else if (item.args != null || replaceName) {
                 if (item.args != null) element = element.withTailText("(${item.args})", true)
@@ -190,32 +189,40 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         addEndVariable()
         if (needsComma) addTextSegment(",")
     }
+}
 
-    private fun BloodLexer.skipTrivia() {
-        while (tokenType == TokenType.WHITE_SPACE || BloodTokenTypes.COMMENTS.contains(tokenType)) advance()
-    }
+private fun BloodLexer.skipTrivia() {
+    while (tokenType == TokenType.WHITE_SPACE || BloodTokenTypes.COMMENTS.contains(tokenType)) advance()
+}
 
-    private fun insertFieldSeparator(context: InsertionContext) {
-        val document = context.document
-        val end = context.tailOffset
-        val lexer = BloodLexer()
-        lexer.start(document.charsSequence, context.startOffset, document.textLength, 0)
-
-        // Tab replaces the rest of the identifier. Enter normally leaves it behind.
-        val nameEnd = lexer.tokenEnd
+/** Tab replaces the rest of a name. Enter leaves that suffix for us to remove. */
+internal fun InsertionContext.insertAfterName(
+    beforeCaret: String, afterCaret: String = "", separateValues: Boolean = false,
+) {
+    val end = tailOffset
+    val text = document.charsSequence
+    val lexer = BloodLexer()
+    lexer.start(text, startOffset, text.length, 0)
+    val nameEnd = lexer.tokenEnd
+    lexer.advance()
+    lexer.skipTrivia()
+    val field = beforeCaret.startsWith(':')
+    if (field && completionChar == ':') setAddCompletionChar(false)
+    val delimiter = if (field) BloodTokenTypes.COLON else BloodTokenTypes.LBRACE
+    if (lexer.tokenType == delimiter) {
         lexer.advance()
         lexer.skipTrivia()
-        if (lexer.tokenType == BloodTokenTypes.COLON) {
-            lexer.advance()
-            lexer.skipTrivia()
-            val value = lexer.tokenStart - (nameEnd - end)
-            if (nameEnd > end) document.deleteString(end, nameEnd)
-            context.editor.caretModel.moveToOffset(value)
-        } else {
-            document.replaceString(end, nameEnd, ": ")
-            context.editor.caretModel.moveToOffset(end + 2)
-        }
+        val value = lexer.tokenStart - (nameEnd - end)
+        if (nameEnd > end) document.deleteString(end, nameEnd)
+        editor.caretModel.moveToOffset(value)
+        return
     }
+    val comma = separateValues && lexer.tokenType != null &&
+        lexer.tokenType !in setOf(BloodTokenTypes.COMMA, BloodTokenTypes.RBRACE, BloodTokenTypes.RBRACKET) &&
+        '\n' !in text.subSequence(nameEnd, lexer.tokenStart)
+    val suffix = if (comma) "," else ""
+    document.replaceString(end, nameEnd, beforeCaret + afterCaret + suffix)
+    editor.caretModel.moveToOffset(end + beforeCaret.length)
 }
 
 class BloodAutoPopupHandler : TypedHandlerDelegate() {

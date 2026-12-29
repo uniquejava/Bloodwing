@@ -3,19 +3,15 @@ package io.github.uniquejava.bloodwing.ide.completion
 import com.intellij.codeInsight.AutoPopupController
 import com.intellij.codeInsight.completion.CompletionParameters
 import com.intellij.codeInsight.completion.CompletionResultSet
-import com.intellij.codeInsight.completion.InsertionContext
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.psi.PsiFile
 import io.github.uniquejava.bloodwing.editor.bloodIndent
 import io.github.uniquejava.bloodwing.index.packageEntries
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
-import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
-import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes as T
 import io.github.uniquejava.bloodwing.project.manifestValues
 import io.github.uniquejava.bloodwing.project.missingFields
-import io.github.uniquejava.bloodwing.project.skipManifestTrivia
+import io.github.uniquejava.bloodwing.project.owningWorkspace
 import io.github.uniquejava.bloodwing.project.sourceDirectories
-import io.github.uniquejava.bloodwing.project.workspaceOwnsPin
 import io.github.uniquejava.bloodwing.toolchain.installedToolchainVersion
 
 internal fun PsiFile.manifestRoot() = when (name) {
@@ -24,7 +20,9 @@ internal fun PsiFile.manifestRoot() = when (name) {
     else -> null
 }
 
-private fun PsiFile.canPin() = name == "workspace.blood" || virtualFile?.workspaceOwnsPin() != true
+private fun BloodAnalysis.manifestHead() = if (word(0) == ".") 1 else 0
+
+private fun PsiFile.canPin() = name == "workspace.blood" || virtualFile?.parent?.owningWorkspace() == null
 
 internal fun completeManifestString(parameters: CompletionParameters, result: CompletionResultSet) {
     val file = parameters.originalFile
@@ -34,7 +32,7 @@ internal fun completeManifestString(parameters: CompletionParameters, result: Co
     val offset = parameters.offset
     val analysis = BloodAnalysis.current(document, file.virtualFile?.url ?: file.name)
     val caret = analysis.wordAt(offset)
-    // An ordinary literal consists of its two quotes and at most one plain content token.
+    // Only plain literal values can name a directory, entry point or toolchain.
     val quote = (caret - 1 downTo caret - 2).firstOrNull {
         analysis.word(it) == "\"" && analysis.word(it - 1) == ":" && text[analysis.offsetOf(it)] == '"'
     } ?: return
@@ -42,7 +40,7 @@ internal fun completeManifestString(parameters: CompletionParameters, result: Co
     val end = analysis.stringEnds[quote]?.let(analysis::offsetOf) ?: offset
     if (offset !in start..end || text.subSequence(start, end).any { it in "\n\r\"\\$" }) return
     val open = analysis.enclosingDelimiter(quote)
-    if (analysis.word(open - 1) != root) return
+    if (open != analysis.manifestHead() + 1 || analysis.word(open - 1) != root) return
     val field = analysis.word(quote - 2)
     val prefix = text.subSequence(start, offset).toString()
     val values = when (field) {
@@ -66,7 +64,7 @@ internal fun completeManifestString(parameters: CompletionParameters, result: Co
 internal fun completeManifest(file: PsiFile, analysis: BloodAnalysis, start: Int, result: CompletionResultSet): Boolean {
     val root = file.manifestRoot() ?: return false
     val caret = analysis.wordAt(start)
-    val first = if (analysis.word(0) == ".") 1 else 0
+    val first = analysis.manifestHead()
     if (caret == first && analysis.word(first).let { it.isEmpty() || root.startsWith(it, ignoreCase = true) }) {
         val field = if (root == "Package") "name: \"|\"" else "members: [\"|\"]"
         val body = " {\n" + bloodIndent(file.project) + field + "\n}"
@@ -78,8 +76,16 @@ internal fun completeManifest(file: PsiFile, analysis: BloodAnalysis, start: Int
     if (open < 0) return true
     val edited = if (analysis.startsAt(caret, start)) caret else -1
     val dot = analysis.word(caret - 1) == "."
-    val previous = if (dot) caret - 2 else caret - 1
+    val previous = when {
+        !dot -> caret - 1
+        analysis.word(caret - 2) == "DepSource" -> caret - 3
+        else -> caret - 2
+    }
     val list = analysis.word(open) == "["
+    val itemStart = if (dot) analysis.offsetOf(caret - 1) else start
+    val separate = previous > open && analysis.word(previous) !in setOf(",", ":") &&
+        !analysis.startsLine(previous + 1, itemStart)
+    val commaBefore = if (separate) itemStart else null
     if (!dot && analysis.word(open - 1) == root && analysis.word(previous) == ":" &&
         analysis.word(previous - 1) == "toolchain" && analysis.word(caret) != "\"" && file.canPin()
     ) {
@@ -104,55 +110,39 @@ internal fun completeManifest(file: PsiFile, analysis: BloodAnalysis, start: Int
                 "Link", "Windows", "Ffi" -> " { | }"
                 else -> ""
             }
-            result.addElement(manifestItem(name, choices.type, body, choices.needsDot && !dot))
+            result.addElement(manifestItem(name, choices.type, body, choices.needsDot && !dot, commaBefore))
         }
         return true
     }
     if (dot || analysis.word(open) != "{") return true
+    val directory = file.virtualFile?.parent
+    val workspace = if (analysis.word(open - 1) == "Package") directory?.owningWorkspace() else null
     for ((name, type) in analysis.missingFields(open, edited)) {
-        if (name == "toolchain" && !file.canPin()) continue
+        if (workspace != null && (name == "toolchain" || name == "grants" && directory != workspace)) continue
         val body = when {
-            type.startsWith("[") -> "[|]"
-            type == "str" -> "\"|\""
+            type.isList -> "[|]"
+            type.name == "str" -> "\"|\""
             else -> "|"
         }
-        result.addElement(manifestItem(name, type, ": $body"))
+        val popup = type.isList || type.name != "str" || name in setOf("toolchain", "src", "entry")
+        result.addElement(manifestItem(name, type.label, ": $body", commaBefore = commaBefore, popup = popup))
     }
     return true
 }
 
 // The marker separates the text before and after the caret in a fixed template.
-private fun manifestItem(name: String, type: String, body: String, dot: Boolean = false): LookupElementBuilder =
+private fun manifestItem(
+    name: String, type: String, body: String, dot: Boolean = false, commaBefore: Int? = null, popup: Boolean = false,
+): LookupElementBuilder =
     LookupElementBuilder.create(name).withTypeText(type, true).withInsertHandler { context, _ ->
-        insertBody(context, body)
+        context.insertAfterName(body.substringBefore('|'), body.substringAfter('|', ""), separateValues = true)
         if (dot) context.document.insertString(context.startOffset, ".")
-        if (name in setOf("toolchain", "src", "entry") || type.startsWith("[") || body == ": |") {
+        if (commaBefore != null) {
+            var at = commaBefore
+            while (at > 0 && context.document.charsSequence[at - 1] in " \t") at--
+            context.document.insertString(at, if (at == commaBefore) ", " else ",")
+        }
+        if (popup) {
             AutoPopupController.getInstance(context.project).scheduleAutoPopup(context.editor)
         }
     }
-
-private fun insertBody(context: InsertionContext, body: String) {
-    val document = context.document
-    val end = context.tailOffset
-    val text = document.charsSequence
-    val lexer = BloodLexer()
-    lexer.start(text, context.startOffset, text.length, 0)
-    val nameEnd = lexer.tokenEnd
-    lexer.advance()
-    lexer.skipManifestTrivia()
-    val field = body.startsWith(':')
-    if (field && context.completionChar == ':') context.setAddCompletionChar(false)
-    if (field && lexer.tokenType == T.COLON || !field && lexer.tokenType == T.LBRACE) {
-        lexer.advance()
-        lexer.skipManifestTrivia()
-        val target = lexer.tokenStart - (nameEnd - end)
-        document.deleteString(end, nameEnd)
-        context.editor.caretModel.moveToOffset(target)
-        return
-    }
-    val comma = lexer.tokenType != null && lexer.tokenType !in setOf(T.COMMA, T.RBRACE, T.RBRACKET) &&
-        '\n' !in text.subSequence(nameEnd, lexer.tokenStart)
-    val suffix = if (comma) "," else ""
-    document.replaceString(end, nameEnd, body.replace("|", "") + suffix)
-    context.editor.caretModel.moveToOffset(end + body.substringBefore('|').length)
-}

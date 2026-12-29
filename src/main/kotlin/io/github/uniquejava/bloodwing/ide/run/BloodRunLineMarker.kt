@@ -13,7 +13,8 @@ import com.intellij.openapi.project.DumbAware
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
-import io.github.uniquejava.bloodwing.lang.analysis.mainFunctions
+import io.github.uniquejava.bloodwing.lang.analysis.entryName
+import io.github.uniquejava.bloodwing.lang.analysis.mainDeclarations
 import io.github.uniquejava.bloodwing.lang.analysis.mainNames
 import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes
 import io.github.uniquejava.bloodwing.project.bloodSources
@@ -57,18 +58,18 @@ internal fun PsiFile.runTargets(): Map<Int, BloodRunTarget> {
     val parent = source.parent ?: return emptyMap()
     val document = viewProvider.document ?: return emptyMap()
     val analysis = BloodAnalysis.current(document, source.url)
-    val mains = analysis.mainFunctions()
+    val mains = analysis.mainDeclarations()
     if (mains.isEmpty()) return emptyMap()
 
     // Passing a path runs an isolated script in its leading namespace. Package entries
     // need their qualified name and package directory to see declarations in other files.
     val directory = source.bloodSources()?.packageDir
     return buildMap {
-        for ((offset, namespace) in mains) {
+        for (main in mains) {
+            val offset = analysis.offsetOf(analysis.wordAt(main.offset) + 1)
             if (directory != null) {
-                val entry = if (namespace.isEmpty()) "main" else "$namespace.main"
-                put(offset, BloodRunTarget(directory.path, entry))
-            } else if (namespace == analysis.sections[0].orEmpty()) {
+                put(offset, BloodRunTarget(directory.path, main.entryName))
+            } else if (main.namespace == analysis.sections[0].orEmpty()) {
                 put(offset, BloodRunTarget(parent.path, source.path))
             }
         }

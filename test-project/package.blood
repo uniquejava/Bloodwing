@@ -4,7 +4,9 @@ Package {
     version: "0.1.0"
     src: "src"
     entry: "shop.main" // `blood run` starts this
+    caps: [.Stdio] // Retype the dot and choose Stdio for the shop's output.
     // Clear the text inside the src or entry quotes and invoke completion for src or shop.main.
     // On a new line, complete toolchain and look for one local version. Undo before running.
-    // Try deps: [Dep { name: "regex", source: .Blood }] and retype the dot to see source choices.
+    // In a temporary workspace.blood beside this file, complete Wor and enter "." in members.
+    // Now complete toolchain in the workspace. It should disappear from this package's choices.
 }

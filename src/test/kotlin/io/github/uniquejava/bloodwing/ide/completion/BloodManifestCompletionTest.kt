@@ -68,6 +68,15 @@ class BloodManifestCompletionTest : BasePlatformTestCase() {
         assertContainsElements(names("namespace app\nfn f() { <caret> }", "workspace.blood"), "let", "return")
     }
 
+    fun testSeparatorsAndAlternativeSpellings() {
+        complete("""Package { name: "shop" ve<caret> }""", "version",
+            """Package { name: "shop", version: "<caret>" }""")
+        complete("Package { caps: [.Fs .Ne<caret>] }", "Net", "Package { caps: [.Fs, .Net<caret>] }")
+        assertDoesntContain(names("Package { caps: [Fs, .<caret>] }"), "Fs")
+        val dep = "Package { deps: [Dep { source: DepSource."
+        complete(dep + "Pa<caret> }] }", "Path", dep + "Path { path: \"<caret>\" } }] }")
+    }
+
     fun testWorkspaceOwnsPinOnlyForItsMembersAndRoot() {
         myFixture.addFileToProject("workspace.blood", """Workspace { members: ["apps/*"] }""")
         for (dir in listOf("", "apps/shop/", "other/")) {
@@ -76,13 +85,20 @@ class BloodManifestCompletionTest : BasePlatformTestCase() {
             val items = myFixture.completeBasic().orEmpty().map { it.lookupString }
             assertContainsElements(items, "entry")
             assertEquals(dir, dir == "other/", "toolchain" in items)
+            assertEquals(dir, dir != "apps/shop/", "grants" in items)
             myFixture.lookup?.hideLookup(true)
         }
     }
 
     fun testToolchainValue() {
+        assertEmpty(names("""namespace app
+            fn f() { let x = Workspace { toolchain: "<caret>" } }""", "workspace.blood"))
         complete("Package { too<caret> }", "toolchain", """Package { toolchain: "<caret>" }""")
-        val version = installedToolchainVersion() ?: return
+        val version = installedToolchainVersion()
+        if (version == null) {
+            assertEmpty(names("""Package { toolchain: "<caret>" }"""))
+            return
+        }
         complete("Package { toolchain: <caret> }", version, """Package { toolchain: "$version<caret>" }""")
         complete("""Package { toolchain: "<caret>" }""", version, """Package { toolchain: "$version<caret>" }""")
         complete("""Workspace { toolchain: "${version.substringBeforeLast('.')}.<caret>123" }""",
@@ -105,23 +121,39 @@ class BloodManifestCompletionTest : BasePlatformTestCase() {
         assertEquals(setOf("app.main", "app.admin.main"), names(code))
         complete(code.replace("<caret>", "app.ad<caret>"), "app.admin.main", code.replace("<caret>", "app.admin.main<caret>"))
     }
+
+    fun testSourcePathSegmentsStayInPackage() {
+        for (dir in listOf("lib/-dir", "lib/bin", "lib/not valid", "lib/@bad")) {
+            myFixture.addFileToProject("$dir/code.blood", "namespace app")
+        }
+        assertEquals(setOf("lib/-dir", "lib/bin"), names("""Package { src: "lib/<caret>" }"""))
+        assertEmpty(names("""Package { src: "../<caret>" }"""))
+    }
 }
 
 class BloodManifestPopupTest : CompletionAutoPopupTestCase() {
     fun testPopupAfterColonInStandalonePackage() {
-        val version = installedToolchainVersion() ?: return
+        val version = installedToolchainVersion()
         myFixture.configureByText("package.blood", "Package { toolchain:<caret> }")
         type(" ")
+        if (version == null) {
+            assertNull(myFixture.lookup)
+            return
+        }
         assertEquals(listOf(version), lookup.items.map { it.lookupString })
         type("\t")
         myFixture.checkResult("""Package { toolchain: "$version<caret>" }""")
     }
 
     fun testToolchainPopupAfterFieldAndQuote() {
-        val version = installedToolchainVersion() ?: return
+        val version = installedToolchainVersion()
         myFixture.configureByText("package.blood", """Package { name: "app", <caret> }""")
         type("too\t")
         myFixture.checkResult("""Package { name: "app", toolchain: "<caret>" }""")
+        if (version == null) {
+            assertNull(myFixture.lookup)
+            return
+        }
         assertEquals(listOf(version), lookup.items.map { it.lookupString })
         type("\t")
         myFixture.checkResult("""Package { name: "app", toolchain: "$version<caret>" }""")

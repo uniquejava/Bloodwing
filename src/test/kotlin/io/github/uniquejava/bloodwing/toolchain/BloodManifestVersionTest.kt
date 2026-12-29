@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
+import java.nio.file.Path
 
 class BloodManifestVersionTest {
     @get:Rule val folder = TemporaryFolder()
@@ -25,7 +26,26 @@ class BloodManifestVersionTest {
             }
         }
         assertEquals("0.0.10", installedToolchainVersion(root))
-        Files.createSymbolicLink(root.resolve("default"), java.nio.file.Path.of("toolchains/v0.0.9"))
+        Files.createSymbolicLink(root.resolve("default"), Path.of("toolchains/v0.0.9"))
         assertEquals("0.0.9", installedToolchainVersion(root))
+    }
+
+    @Test fun windowsInstallerAndVersionedStore() {
+        val local = folder.root.toPath()
+        fun install(root: Path) {
+            Files.createDirectories(root.resolve("bin"))
+            Files.writeString(root.resolve("bin/blood.exe"), "binary")
+            val share = Files.createDirectories(root.resolve("share/blood"))
+            Files.writeString(share.resolve("std-store.current"), "std-store-abc\n")
+            Files.writeString(Files.createDirectory(share.resolve("std-store-abc")).resolve("sysroot.k2"), "index")
+        }
+        install(local.resolve("Blood/toolchains/v0.0.8"))
+        assertEquals("0.0.8", windowsToolchainVersion(local))
+        val root = local.resolve("Programs/Blood")
+        install(root)
+        Files.writeString(root.resolve(".blood-install-manifest.json"), """{"product":"blood","version":"0.0.12"}""")
+        assertEquals("0.0.12", windowsToolchainVersion(local))
+        Files.writeString(root.resolve("share/blood/std-store.current"), "../escape")
+        assertEquals("0.0.8", windowsToolchainVersion(local))
     }
 }
