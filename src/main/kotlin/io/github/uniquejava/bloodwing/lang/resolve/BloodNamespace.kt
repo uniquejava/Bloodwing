@@ -29,6 +29,8 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
 
     fun constructors(owner: String) = if (owner in top) emptyList() else BloodMembers.constructors[owner].orEmpty()
 
+    fun variants(type: String) = if (type.substringBefore('<') in top) emptyList() else BloodMembers.variants(type)
+
     fun staticMembers(owner: String): List<BloodSymbol> {
         if (ambiguous(owner)) return emptyList()
         return constructors(owner) + members[owner].orEmpty().map { it.call() }

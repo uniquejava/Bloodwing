@@ -51,6 +51,20 @@ internal object BloodMembers {
         return methods.map { it.copy(type = specialize(it.type), args = it.args?.let(::specialize)) }
     }
 
+    fun variants(type: String): List<BloodSymbol> {
+        val args = typeArguments(type)
+        if (args.any { it.isBlank() }) return emptyList()
+        return when (type.substringBefore('<').removePrefix("std.")) {
+            "Option" -> if (args.size == 1) listOf(
+                call("Some", type, "value: ${args[0]}"), BloodSymbol("None", type),
+            ) else emptyList()
+            "Result" -> if (args.size == 2) listOf(
+                call("Ok", type, "value: ${args[0]}"), call("Err", type, "error: ${args[1]}"),
+            ) else emptyList()
+            else -> emptyList()
+        }
+    }
+
     fun successType(type: String): String? {
         val size = when (type.substringBefore('<').removePrefix("std.")) {
             "Option" -> 1

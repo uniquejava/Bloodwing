@@ -24,10 +24,11 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val unfinishedArguments = mutableSetOf<Int>()
     val lineSeparators = mutableMapOf<Int, Int>()
     val effectBraces = mutableSetOf<Int>()
+    val patternTests = mutableSetOf<Int>()
     val declarationHeads = mutableSetOf<Int>()
     val declarationColons = mutableSetOf<Int>()
     val signatures = mutableSetOf<Int>()
-    val parameters = mutableMapOf<Int, List<BloodSymbol>>()
+    val functionBodies = mutableMapOf<Int, BloodDeclaration>()
     val sections = mutableMapOf<Int, String>()
 
     init {
@@ -47,6 +48,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 starts.add(lexer.tokenStart)
                 val text = lexer.tokenText
                 if (kind == BloodTokenTypes.KEYWORD) {
+                    if (text == "is") patternTests.add(words.size)
                     if (text in declarationKeywords) declarationHeads.add(words.size)
                     if (text in effectClauses) effectBraces.add(words.size + 1)
                 }
@@ -188,13 +190,15 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
 
     private fun readFunction(i: Int, namespace: String, owner: Owner?, isPrivate: Boolean): BloodDeclaration? {
         val method = word(i + 2) == "."
-        val open = i + if (method) 4 else 2
+        val nameIndex = i + if (method) 3 else 1
+        val generic = word(nameIndex + 1) == "<"
+        val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
         if (word(open) != "(") return null
         val args = bindings(open + 1)
         var j = forEachTopLevel(open + 1) {}
         if (word(j) != ")") return null
         val type = if (word(j + 1) == "->") typeAt(j + 2) else ""
-        val name = word(open - 1)
+        val name = word(nameIndex)
         val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
         var fallible = false
         var inContract = false
@@ -211,13 +215,15 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 if (j in effectBraces || word(j - 1) == "requires" || word(j - 1) == "ensures") {
                     j = forEachTopLevel(j + 1) {}
                 } else {
-                    parameters[j] = args
                     break
                 }
             }
             signatures.add(++j)
         }
-        return BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args, fallible = fallible)
+        val function = BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args, fallible = fallible)
+        if (word(j) == "{") functionBodies[j] = function
+        // The body has a known signature, but call sites still need generic substitution.
+        return if (generic) null else function
     }
 
     private fun bindings(from: Int): List<BloodSymbol> = buildList {
@@ -294,9 +300,10 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return if (word(end - 1) == ">" && word(end) in listOf(".", "(", "{")) end else i
     }
 
-    fun typeArgumentsEnd(open: Int, expression: Boolean = false): Int {
+    fun typeArgumentsEnd(open: Int, expression: Boolean = false, allowBounds: Boolean = false): Int {
         var i = open
         var depth = 0
+        var parens = 0
         do {
             // In pick(a < b + 1, b > (1)), the comma separates comparisons, not types.
             if (expression) {
@@ -314,7 +321,10 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             when (word(i)) {
                 "<" -> depth++
                 ">" -> depth--
-                "{", "}", ")", "fn", "let", ":" -> break
+                "(" -> parens++
+                ")" -> if (parens == 0) break else parens--
+                ":" -> if (!allowBounds) break
+                "{", "}", "fn", "let" -> break
             }
             i++
         } while (depth > 0 && i < words.size)

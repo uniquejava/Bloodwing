@@ -58,7 +58,7 @@ internal class BloodCompletions(
         val types = scope.namespace.types
         val open = file.enclosingDelimiter(caret)
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
-        if (word(caret - 1) == ".") return scope.members(caret - 2, clause).map { it.suggestion() }
+        if (word(caret - 1) == ".") return dotChoices(open, clause).map { it.suggestion() }
         if (clause != null) return listOf(Suggestion("std", "namespace")) + effects(clause)
         val previous = word(caret - 1)
         val next = if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) caret + 1 else caret
@@ -102,9 +102,39 @@ internal class BloodCompletions(
         }
     }
 
+    private fun dotChoices(open: Int, clause: String?): List<BloodSymbol> {
+        val before = caret - 2
+        val expected = when {
+            word(before) == "return" -> {
+                var body = open
+                while (body >= 0 && body !in file.functionBodies) body = file.enclosingDelimiter(body)
+                file.functionBodies[body]?.type
+            }
+            word(before) == "=" -> scope.initializerType
+            before in file.patternTests -> scope.patternSubjectType(before)
+            else -> {
+                // On a new line, .Some starts a value but .get_cloned continues the previous expression.
+                val members = scope.members(before, clause)
+                val type = tailType(open) ?: return members
+                return members + scope.namespace.variants(type)
+            }
+        }
+        return scope.namespace.variants(expected.orEmpty())
+    }
+
+    private fun tailType(open: Int): String? {
+        val function = file.functionBodies[open] ?: return null
+        val dot = caret - 1
+        if (dot != open + 1 && dot !in file.lineSeparators && word(dot - 1) != ";") return null
+        var next = caret
+        if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) next++
+        if (word(next) == "(") next = file.forEachTopLevel(next + 1) {} + 1
+        return function.type.takeIf { word(next) == "}" || word(next) == "" }
+    }
+
     // A header can include type parameters, a qualified layer name or a default service provider.
     private fun isDeclarationBody(open: Int): Boolean {
-        if (open in file.parameters) return false
+        if (open in file.functionBodies) return false
         var i = open - 1
         while (i >= 0) {
             if (i in file.declarationHeads) return true
@@ -202,7 +232,7 @@ internal class BloodCompletions(
     private fun initializerFields(allowFill: Boolean): List<Suggestion>? {
         if (word(caret - 1) != "{" && word(caret - 1) != "," && !startsLine) return null
         val open = file.enclosingDelimiter(caret)
-        if (word(open) != "{" || open in file.parameters) return null
+        if (word(open) != "{" || open in file.functionBodies) return null
         val declared = scope.namespace.fields[word(open - 1)] ?: return null
         // A bare type name can also end a condition, a signature or a declaration.
         when (word(open - 2)) {

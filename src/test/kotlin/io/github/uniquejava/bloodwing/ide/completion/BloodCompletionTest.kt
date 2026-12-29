@@ -318,6 +318,82 @@ class BloodCompletionTest : BasePlatformTestCase() {
         myFixture.checkResult(expected)
     }
 
+    fun testLeadingDotResultReturn() {
+        val code = "fn parse() -> std.Result<Vec<u64>, str> fails { Missing } { return .<caret> }"
+        assertEquals(setOf("Ok", "Err"), names(code))
+        complete(code, "Ok", code.replace("<caret>", "Ok(<caret>)"))
+        val withArgument = code.replace("<caret>", "Er<caret>(\"bad\")")
+        complete(withArgument, "Err", withArgument.replace("Er<caret>(", "Err(<caret>"))
+    }
+
+    fun testLeadingDotTypedInitializer() {
+        val code = "fn f() -> Result<u64, str> { let n: Option<Vec<u64>> = .<caret>\n .Ok(1) }"
+        assertEquals(setOf("Some", "None"), names(code))
+        complete(code, "None", code.replace("<caret>", "None<caret>"))
+        assertEquals(setOf("Ok", "Err"), names("fn f() { let r: std.Result<Map<str, u64>, E> = .<caret> }"))
+        assertEmpty(names("fn f() -> Option<u64> { let n = .<caret> }"))
+    }
+
+    fun testLeadingDotIsPattern() {
+        val code = "fn f(r: Result<str, E>) -> Option<str> { if r is .<caret> { return .None } }"
+        assertEquals(setOf("Ok", "Err"), names(code))
+        complete(code, "Err", code.replace("<caret>", "Err(<caret>)"))
+        val inferred = "fn f(xs: Vec<str>) -> bool { let x = xs.get_cloned(0)\n x is .<caret> }"
+        assertEquals(setOf("Some", "None"), names(inferred))
+        assertEmpty(names("fn f() -> Option<u64> { if unknown is .<caret> {} }"))
+        assertContainsElements(names("fn f(is: Option<u64>) { is.<caret> }"), "is_some", "is_none")
+    }
+
+    fun testLeadingDotFunctionTail() {
+        val code = "fn f() -> Option<u64> { if true { return .Some(1) }\n .<caret> }"
+        assertEquals(setOf("Some", "None"), names(code))
+        complete(code, "None", code.replace("<caret>", "None<caret>"))
+        val method = "fn Row.get(r: Row) -> Result<u64, E> { .<caret> }"
+        assertEquals(setOf("Ok", "Err"), names(method))
+        complete(method.replace("<caret>", "O<caret>(5)"), "Ok", method.replace("<caret>", "Ok(<caret>5)"))
+        assertEmpty(names("fn f() -> Option<u64> { .<caret>\n return .None }"))
+        assertEmpty(names("fn f() -> Option<u64> { consume(.<caret>) }"))
+        assertEmpty(names("fn f() -> Option<u64> { if true { .<caret> }\n .None }"))
+        assertContainsElements(names("fn f(xs: Vec<str>) -> Option<str> { xs.<caret> }"), "get_cloned")
+    }
+
+    fun testLeadingDotPreservesMultilineMemberChains() {
+        for (type in listOf("u64", "Option<str>")) {
+            val code = "fn f(xs: Vec<str>) -> $type { xs\n .<caret> }"
+            assertContainsElements(names(code), "get_cloned", "len")
+        }
+    }
+
+    fun testLeadingDotOnlyForStandardEnums() {
+        val custom = "enum Option<T> { Empty, Value(T) }\n"
+        assertEmpty(names(custom + "fn f() -> Option<u64> { return .<caret> }"))
+        assertEquals(setOf("Some", "None"), names(custom + "fn f() -> std.Option<u64> { .<caret> }"))
+        for (type in listOf("other.Result<u64, str>", "Color", "Vec<Option<u64>>", "Option", "Result<u64>")) {
+            assertEmpty(names("fn f() -> $type { return .<caret> }"))
+        }
+    }
+
+    fun testLeadingDotPatternUsesWholeSubject() {
+        val code = "fn f(xs: Vec<u64>) -> bool { xs.get_cloned(0) is .<caret> }"
+        assertEquals(setOf("Some", "None"), names(code))
+        val header = "struct Row { value: Result<u64, E> }\nfn f(row: Row, value: Option<u64>) -> bool { "
+        assertEquals(setOf("Ok", "Err"), names(header + "row.value is .<caret> }"))
+        assertEmpty(names(header + "other.value is .<caret> }"))
+    }
+
+    fun testLeadingDotResultWithUnitPayload() {
+        val code = "fn f() -> Result<(), str> { .<caret> }"
+        assertEquals(setOf("Ok", "Err"), names(code))
+        complete(code, "Ok", code.replace("<caret>", "Ok(<caret>)"))
+    }
+
+    fun testLeadingDotGenericFunctionBody() {
+        val code = "fn wrap<T>(move value: T) -> Option<T> { .<caret> }"
+        assertEquals(setOf("Some", "None"), names(code))
+        val bounded = "fn attempt<T: Copy, E>(value: T) -> Result<T, E> { return .<caret> }"
+        assertEquals(setOf("Ok", "Err"), names(bounded))
+    }
+
     fun testGrades() {
         val code = "priv fn average(classroom: Vec<Student>) -> Option<u64> { if classroom.is<caret> { return .None } }"
         complete(code, "is_empty", code.replace("is<caret>", "is_empty()<caret>"))
@@ -738,6 +814,15 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testLeadingDotOptionReturnPopup() {
+        val code = "fn first() -> Option<u64> { if true { return <caret> } .None }"
+        myFixture.configureByText("main.blood", code)
+        type(".")
+        assertEquals(setOf("Some", "None"), lookup.items.map { it.lookupString }.toSet())
+        type("So\n")
+        myFixture.checkResult(code.replace("<caret>", ".Some(<caret>)"))
+    }
+
     fun testServicePopupShowsOnlyDeclaredOperationAndKeepsArguments() {
         val call = "fn price() needs { Prices } { let result = Prices<caret>"
         for ((accept, suffix) in listOf("\n" to "", "\t" to "(\"tea\")", "\n" to " (\"tea\")")) {

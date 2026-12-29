@@ -22,6 +22,8 @@ internal class BloodScope(
     private val membersByType = mutableMapOf<String, List<BloodSymbol>>()
     private val resolved = mutableMapOf<String, BloodNamespace>()
     private var section = ""
+    var initializerType: String? = null
+        private set
     val namespace get() = resolved.getOrPut(section) {
         BloodNamespace(file.namespaces[section].orEmpty() + siblingDeclarations(section))
     }
@@ -56,8 +58,9 @@ internal class BloodScope(
             if (change < 0) pending.remove(depth)
             depth = (depth + change).coerceAtLeast(0)
             when (word(i)) {
+                "=" -> if (i == caretWord - 2) initializerType = pending[depth]?.type
                 "{" -> {
-                    val scope = file.parameters[i].orEmpty().associateByTo(mutableMapOf()) { it.name }
+                    val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
                     // for element in [mut] collection {
                     val loop = i - if (word(i - 2) == "mut") 5 else 4
                     if (word(loop) == "for" && word(loop + 2) == "in") {
@@ -86,21 +89,34 @@ internal class BloodScope(
         }
     }
 
-    // Walk back over complete calls, then resolve each field or call from left to right.
-    fun members(end: Int, clause: String?): List<BloodSymbol> {
+    // Walk back over complete calls to find the root and each subsequent field or method.
+    private fun memberChain(end: Int): ArrayDeque<Int>? {
         val chain = ArrayDeque<Int>()
         var root = end
         while (true) {
             if (word(root) == "?" && word(root - 1) == ")") root--
             if (word(root) == ")") {
                 val open = file.enclosingDelimiter(root)
-                if (word(open) != "(" || closingDelimiter(open) != root) return emptyList()
+                if (word(open) != "(" || closingDelimiter(open) != root) return null
                 root = open - 1
             }
             if (word(root - 1) != ".") break
             chain.addFirst(root)
             root -= 2
         }
+        chain.addFirst(root)
+        return chain
+    }
+
+    fun patternSubjectType(at: Int): String? {
+        val root = memberChain(at - 1)?.first() ?: return null
+        val start = if (word(root) == "]") file.enclosingDelimiter(root) - 1 else root
+        return inferredType(start, end = at)
+    }
+
+    fun members(end: Int, clause: String?): List<BloodSymbol> {
+        val chain = memberChain(end) ?: return emptyList()
+        val root = chain.removeFirst()
         val std = word(root) == "std" && binding("std") == null
         if (clause != null && !std) return emptyList()
         var candidates = when {
@@ -215,8 +231,8 @@ internal class BloodScope(
         return '.' !in owner || owner.removePrefix("std.") in BloodMembers.instances
     }
 
-    // Resolve the entire initializer. A known prefix alone (e.g. name in name.len()) is insufficient.
-    private fun inferredType(start: Int): String {
+    // Resolve the entire expression. A known prefix alone (e.g. name in name.len()) is insufficient.
+    private fun inferredType(start: Int, end: Int? = null): String {
         var i = start
         val root = word(i)
         val stringEnd = file.stringEnds[i]
@@ -280,6 +296,7 @@ internal class BloodScope(
         while (i > 0 && type.isNotEmpty()) {
             if (word(i) == "?") i++
             if (word(i) != ".") {
+                if (end != null) return if (i == end) type else ""
                 return if (i in file.lineSeparators || word(i) in listOf(";", "}", "", "end-hole")) type else ""
             }
             val called = word(i + 2) == "("
