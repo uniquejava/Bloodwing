@@ -1,0 +1,40 @@
+package io.github.uniquejava.bloodwing.lang.analysis
+
+/** Null args denotes a value, empty args a call with no explicit parameters. */
+internal data class BloodSymbol(
+    val name: String,
+    val type: String = "",
+    val args: String? = null,
+    val hasDefault: Boolean = false,
+    val isPrivate: Boolean = false,
+    val mode: String = "",
+    val arity: IntRange? = null,
+    val fallible: Boolean = false,
+)
+
+/** File facts retain source identity even when a namespace is reopened later. */
+internal data class BloodDeclaration(
+    val source: String,
+    val offset: Int,
+    val namespace: String,
+    val kind: Kind,
+    val name: String,
+    val isPrivate: Boolean,
+    val owner: String? = null,
+    val type: String = "",
+    val parameters: List<BloodSymbol> = emptyList(),
+    val fields: List<BloodSymbol> = emptyList(),
+    val fallible: Boolean = false,
+) {
+    enum class Kind { STRUCT, ENUM, TYPE, CONSTANT, SERVICE, BUNDLE, FUNCTION, ASSOCIATED, OPERATION, IMPLEMENTATION }
+
+    fun call(skipReceiver: Boolean = false): BloodSymbol {
+        val args = if (skipReceiver) parameters.drop(1) else parameters
+        val signature = args.joinToString {
+            val prefix = if (it.mode.isEmpty()) "" else "${it.mode} "
+            "$prefix${it.name}: ${it.type}"
+        }
+        val required = args.count { !it.hasDefault }
+        return BloodSymbol(name, type, signature, arity = required..args.size, fallible = fallible)
+    }
+}

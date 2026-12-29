@@ -1,5 +1,5 @@
 <idea-plugin>
     <extensions defaultExtensionNs="com.intellij">
-        <platform.lsp.serverSupportProvider implementation="dev.mhartington.blood.lsp.BloodLspServerSupportProvider"/>
+        <platform.lsp.serverSupportProvider implementation="io.github.uniquejava.bloodwing.lsp.BloodLspServerSupportProvider"/>
     </extensions>
 </idea-plugin>

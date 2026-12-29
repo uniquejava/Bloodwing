@@ -1,6 +1,6 @@
 # Blood plugin for JetBrains IDEs
 
-Editor support for [Blood](https://github.com/anomalyco/blood) (`.blood`), written in Kotlin. The lexer drives almost everything; there is no grammar. Semantic features (diagnostics, hover, navigation) come from `blood lsp`, not from this plugin.
+Editor support for [Blood](https://github.com/anomalyco/blood) (`.blood`), written in Kotlin. Local completion and hints share lexer-based analysis. The optional `blood lsp` provides diagnostics, hover and navigation.
 
 ## Agent skills
 
@@ -34,19 +34,17 @@ BLOOD_CORPUS=/path/to/blood ./gradlew test       # also lex every .blood file in
 
 ## Where things are
 
-Kotlin sources are in `src/main/kotlin/dev/mhartington/blood/`.
+Kotlin sources are in `src/main/kotlin/io/github/uniquejava/bloodwing/`. See the [architecture guide](docs/architecture.md) for the package map and data flow.
 
 | To change | Edit |
 |---|---|
-| How text splits into tokens | `BloodLexer.kt` |
-| Which words are keywords, and where | `BloodWords.kt`, then `isContextualKeyword` in `BloodLexer.kt` |
-| Token types and sets | `BloodTokenTypes.kt` |
-| Token colors | `BloodSyntaxHighlighter.kt`, and `BloodColorSettingsPage.kt` for the settings page |
-| PSI (a flat list of tokens) | `BloodParserDefinition.kt` |
-| Folding | `BloodFoldingBuilder.kt` |
-| Comments, braces, quotes, `${}`, Enter | `editor/` |
-| Language server startup | `lsp/BloodLspServerSupportProvider.kt` |
-| New > Blood File | `NewBloodFileAction.kt`, `src/main/resources/fileTemplates/internal/` |
+| Lexer, contextual keywords, tokens and flat PSI | `lang/syntax/` (check `BloodWords.kt` and `isContextualKeyword` together) |
+| File analysis, scope resolution and built-in signatures | `lang/analysis/`, `lang/resolve/`, `lang/std/` |
+| Package sources, workspace membership and cross-file queries | `project/`, `index/` |
+| Completion, type hints and token colors | `ide/completion/`, `ide/hints/`, `ide/highlighting/` |
+| Folding, formatting, comments, braces, quotes, `${}`, Enter | `editor/` |
+| Executable discovery and language server startup | `toolchain/`, `lsp/` |
+| New > Blood File | `ide/actions/NewBloodFileAction.kt`, `src/main/resources/fileTemplates/internal/` |
 | Extension registration | `src/main/resources/META-INF/plugin.xml` |
 
 ## Rules that are easy to break
@@ -96,5 +94,5 @@ Releases go through `.github/workflows/release.yml`, described in `README.md`. D
 
 ## Known gaps
 
-- Local completion uses BloodCompletions.kt and BloodMembers.kt. No server completion, formatting or rename: `blood lsp` didn't offer them as of 0.0.21.
+- Completion and formatting run locally. Blood 0.0.26 did not advertise server completion, formatting or rename.
 - Uncommenting a `///` line removes only two slashes, `"""` doesn't auto-close, and Enter doesn't continue a `///` comment.

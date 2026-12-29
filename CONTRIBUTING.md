@@ -1,5 +1,7 @@
 # Contributing to Bloodwing
 
+Use the [architecture guide](docs/architecture.md) to trace a completion from the editor to its declaration and find the package to change.
+
 ## Commit messages
 
 Use `type(scope): message` for each commit.
@@ -24,7 +26,7 @@ The XML reports one test. A pass should show `skipped="0"`, `failures="0"` and t
 
 ```sh
 ./gradlew -Pversion=0.1.2 test --tests '*BloodLexerTest.corpus'
-grep -E '<testsuite |Lexed ' build/test-results/test/TEST-dev.mhartington.blood.BloodLexerTest.xml
+grep -E '<testsuite |Lexed ' build/test-results/test/TEST-io.github.uniquejava.bloodwing.lang.syntax.BloodLexerTest.xml
 ```
 
 1. Unset `BLOOD_CORPUS`. Expect `skipped="1"`.

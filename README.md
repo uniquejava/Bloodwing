@@ -38,6 +38,8 @@ If no release is available yet, build from the project root with JDK 21 and sele
 
 ## Development
 
+The [architecture guide](docs/architecture.md) follows a cross-file completion through Bloodwing and explains which design choices came from studying RustRover.
+
 ```sh
 ./gradlew -Pversion=0.1.2 test buildPlugin
 ./gradlew -Pversion=0.1.2 runIde

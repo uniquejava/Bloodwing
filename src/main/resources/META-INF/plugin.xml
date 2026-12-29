@@ -40,40 +40,40 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="Blood"
-                  implementationClass="dev.mhartington.blood.BloodFileType"
+                  implementationClass="io.github.uniquejava.bloodwing.BloodFileType"
                   fieldName="INSTANCE"
                   language="Blood"
                   extensions="blood"/>
-        <fileBasedIndex implementation="dev.mhartington.blood.BloodDeclarationIndex"/>
+        <fileBasedIndex implementation="io.github.uniquejava.bloodwing.index.BloodDeclarationIndex"/>
         <lang.syntaxHighlighterFactory language="Blood"
-                                       implementationClass="dev.mhartington.blood.BloodSyntaxHighlighterFactory"/>
-        <colorSettingsPage implementation="dev.mhartington.blood.BloodColorSettingsPage"/>
+                                       implementationClass="io.github.uniquejava.bloodwing.ide.highlighting.BloodSyntaxHighlighterFactory"/>
+        <colorSettingsPage implementation="io.github.uniquejava.bloodwing.ide.highlighting.BloodColorSettingsPage"/>
 
-        <lang.parserDefinition language="Blood" implementationClass="dev.mhartington.blood.BloodParserDefinition"/>
-        <lang.foldingBuilder language="Blood" implementationClass="dev.mhartington.blood.BloodFoldingBuilder"/>
-        <lang.formatter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodFormattingModelBuilder"/>
+        <lang.parserDefinition language="Blood" implementationClass="io.github.uniquejava.bloodwing.lang.syntax.BloodParserDefinition"/>
+        <lang.foldingBuilder language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodFoldingBuilder"/>
+        <lang.formatter language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodFormattingModelBuilder"/>
 
         <codeInsight.declarativeInlayProvider language="Blood"
-                                             implementationClass="dev.mhartington.blood.BloodTypeHintsProvider"
+                                             implementationClass="io.github.uniquejava.bloodwing.ide.hints.BloodTypeHintsProvider"
                                              providerId="blood.variable.types"
                                              group="TYPES_GROUP"
                                              isEnabledByDefault="true"
                                              bundle="messages.BloodBundle"
                                              nameKey="inlay.variable.types.name"
                                              descriptionKey="inlay.variable.types.description"/>
-        <completion.contributor language="Blood" implementationClass="dev.mhartington.blood.BloodCompletionContributor"/>
-        <lang.commenter language="Blood" implementationClass="dev.mhartington.blood.editor.BloodCommenter"/>
-        <lang.braceMatcher language="Blood" implementationClass="dev.mhartington.blood.editor.BloodBraceMatcher"/>
-        <lang.quoteHandler language="Blood" implementationClass="dev.mhartington.blood.editor.BloodQuoteHandler"/>
-        <typedHandler implementation="dev.mhartington.blood.BloodDotHandler"/>
-        <typedHandler implementation="dev.mhartington.blood.editor.BloodInterpolationTypedHandler"/>
-        <lineIndentProvider implementation="dev.mhartington.blood.editor.BloodLineIndentProvider"/>
+        <completion.contributor language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.completion.BloodCompletionContributor"/>
+        <lang.commenter language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodCommenter"/>
+        <lang.braceMatcher language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodBraceMatcher"/>
+        <lang.quoteHandler language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodQuoteHandler"/>
+        <typedHandler implementation="io.github.uniquejava.bloodwing.ide.completion.BloodDotHandler"/>
+        <typedHandler implementation="io.github.uniquejava.bloodwing.editor.BloodInterpolationTypedHandler"/>
+        <lineIndentProvider implementation="io.github.uniquejava.bloodwing.editor.BloodLineIndentProvider"/>
 
         <internalFileTemplate name="Blood File"/>
     </extensions>
 
     <actions>
-        <action id="Bloodwing.NewFile" class="dev.mhartington.blood.NewBloodFileAction">
+        <action id="Bloodwing.NewFile" class="io.github.uniquejava.bloodwing.ide.actions.NewBloodFileAction">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
         </action>
     </actions>

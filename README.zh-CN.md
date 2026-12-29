@@ -38,6 +38,8 @@
 
 ## 开发
 
+[架构指南](docs/architecture.zh-CN.md) 用小店示例讲解跨文件补全和类型提示的实现，也记录了 RustRover 的插件架构和 Bloodwing 借鉴的设计。
+
 ```sh
 ./gradlew -Pversion=0.1.2 test buildPlugin
 ./gradlew -Pversion=0.1.2 runIde

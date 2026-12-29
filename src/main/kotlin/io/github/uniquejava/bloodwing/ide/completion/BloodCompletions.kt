@@ -1,0 +1,237 @@
+package io.github.uniquejava.bloodwing.ide.completion
+
+import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
+import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
+import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.effectClauses
+import io.github.uniquejava.bloodwing.lang.resolve.BloodScope
+import io.github.uniquejava.bloodwing.lang.std.BloodMembers
+import io.github.uniquejava.bloodwing.lang.std.BloodStd
+import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
+
+internal sealed interface Snippet {
+    data object EffectKeyword : Snippet
+    data object EffectValue : Snippet
+    data object Main : Snippet
+}
+
+internal enum class Output(val beforeMessage: String, val afterMessage: String) : Snippet {
+    LINE("std.sys.Stdio.write_out(\"", "\\n\")?"),
+    TEXT("std.sys.Stdio.write_out(\"", "\")?"),
+    ERROR("std.sys.Stdio.eprintln(\"", "\")"),
+}
+
+internal data class Suggestion(
+    val name: String,
+    val type: String = "",
+    val args: String? = null,
+    val initializerField: Boolean = false,
+    val fillFields: List<String> = emptyList(),
+    val snippet: Snippet? = null,
+)
+
+private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
+private val outputs = listOf(
+    Suggestion("sout", snippet = Output.LINE),
+    Suggestion("soutn", snippet = Output.TEXT),
+    Suggestion("serr", snippet = Output.ERROR),
+    Suggestion("p", snippet = Output.LINE),
+)
+
+internal class BloodCompletions(
+    private val file: BloodAnalysis,
+    siblings: (String) -> List<BloodDeclaration>,
+    start: Int,
+) {
+    private val caret = file.wordAt(start)
+    private val editedWord = if (file.startsAt(caret, start)) caret else -1
+    private val startsLine = file.startsLine(caret, start)
+    private val inSignature = caret in file.signatures
+    private val scope = BloodScope(file, siblings, caret, startsLine)
+
+    private fun word(i: Int) = file.word(i)
+    private fun BloodSymbol.suggestion() = Suggestion(name, type, args)
+    private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
+
+    fun suggestions(allowFill: Boolean, effectsOnly: Boolean = false): List<Suggestion> {
+        scope.scanBindings()
+        val types = scope.namespace.types
+        val open = file.enclosingDelimiter(caret)
+        val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
+        if (word(caret - 1) == ".") return scope.members(caret - 2, clause).map { it.suggestion() }
+        if (clause != null) return listOf(Suggestion("std", "namespace")) + effects(clause)
+        val previous = word(caret - 1)
+        val next = if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) caret + 1 else caret
+        val addBraces = inSignature && !hasEffectList(next)
+        if (addBraces && previous in effectClauses) {
+            return effects(previous).map { it.copy(snippet = Snippet.EffectValue) }
+        }
+        if (effectsOnly) return emptyList()
+        if (isVisibilityModifier(caret - 1)) {
+            return listOf(
+                "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",
+                "linear", "extern", "shareable", "impl",
+            ).map { Suggestion(it) }
+        }
+        if (expectsType()) {
+            val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + containerArity.keys
+            return types.values.map { it.suggestion() } + (builtins - types.keys).map { Suggestion(it) }
+        }
+        initializerFields(allowFill)?.let { return it }
+        val names = (scope.values() + scope.namespace.globals.values).map { it.suggestion() } +
+            types.values.map { it.suggestion() }
+        val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
+            setOf("std", "pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
+        val items = names + keywords.map { name ->
+            val expand = addBraces && name in effectClauses
+            Suggestion(name, snippet = if (expand) Snippet.EffectKeyword else null)
+        }
+        val ordinary = items.distinctBy { it.name }.filter { it.name.isNotEmpty() }
+        if (caret != editedWord) return ordinary
+        // The popup starts with the first character. IDEA filters these candidates as the user types.
+        if (open < 0) {
+            if (!"main".startsWith(word(caret)) || !canStartEntry()) return ordinary
+            return ordinary.filterNot { it.name == "main" } + Suggestion("main", snippet = Snippet.Main)
+        }
+        if (word(open) != "{" || scope.binding("std") != null) return ordinary
+        if (previous !in listOf("{", ";", "=>") && !startsLine) return ordinary
+        if (caret + 1 !in file.lineSeparators && word(caret + 1) !in listOf("", "}", ";", ",")) return ordinary
+        if (isDeclarationBody(open)) return ordinary
+        return ordinary + outputs.filter { output ->
+            output.name.startsWith(word(caret)) && names.none { it.name == output.name }
+        }
+    }
+
+    // A header can include type parameters, a qualified layer name or a default service provider.
+    private fun isDeclarationBody(open: Int): Boolean {
+        if (open in file.parameters) return false
+        var i = open - 1
+        while (i >= 0) {
+            if (i in file.declarationHeads) return true
+            when (word(i)) {
+                "}" -> {
+                    i = file.enclosingDelimiter(i)
+                    if (i !in file.effectBraces) break
+                }
+                "{", ";", "fn", "test" -> break
+            }
+            i--
+        }
+        return false
+    }
+
+    private fun canStartEntry(): Boolean {
+        if (inSignature || (caret != 0 && !startsLine && word(caret - 1) != ";")) return false
+        if (caret != file.words.lastIndex && caret + 1 !in file.lineSeparators) return false
+        if (word(caret - 1) == "," || word(caret + 1) in listOf("{", ">")) return false
+        // Check both sides, including unfinished declarations that readFunction cannot index yet.
+        return file.words.indices.none { i ->
+            word(i) == "fn" && (word(i + 1) == "main" || word(i + 1) == "r#main") &&
+                word(i + 2) != "." && file.enclosingDelimiter(i) < 0
+        }
+    }
+
+    private fun effects(clause: String): List<Suggestion> {
+        val builtins = if (clause == "fails") BloodStd.errors else BloodStd.services
+        val local = if (clause == "fails") scope.namespace.types.values else scope.namespace.effects
+        return builtins.map { it.suggestion() } + local.map { it.suggestion() }
+    }
+
+    // When inserting a clause before the function body, leave the body's braces alone.
+    private fun hasEffectList(next: Int): Boolean {
+        if (word(next) != "{") return false
+        val close = file.forEachTopLevel(next + 1) {}
+        return word(close) == "}" && word(close + 1) in listOf("{", "fails", "requires", "ensures", ";")
+    }
+
+    private fun isVisibilityModifier(i: Int): Boolean {
+        if (word(i) != "priv" && word(i) != "pub") return false
+        val previous = word(i - 1)
+        val startsItem = i == 0 || i in file.lineSeparators || previous in listOf("}", ";", ")") || previous.startsWith("@")
+        return startsItem && file.enclosingDelimiter(caret) < 0
+    }
+
+    private fun expectsType(): Boolean {
+        val before = if (word(caret - 1) == "view") caret - 2 else caret - 1
+        if (startsAnnotation(before)) return true
+        return when (word(before)) {
+            "<" -> isContainer(before - 1, 1)
+            "," -> followsTypeArgument(before)
+            else -> startsLine && followsTypeArgument(caret)
+        }
+    }
+
+    private fun startsAnnotation(i: Int): Boolean {
+        if (word(i) == "->") return true
+        if (word(i) != ":") return false
+        if (i in file.declarationColons || word(i - 2) == "let" || word(i - 2) == "const") return true
+        return word(i - 1) == ")" && word(file.enclosingDelimiter(i - 1) - 1) == "let"
+    }
+
+    private fun isContainer(i: Int, argument: Int): Boolean {
+        val name = word(i)
+        if ((containerArity[name] ?: 0) < argument) return false
+        // A binding called Vec can be compared as a value, but cannot shadow a type annotation.
+        if (startsAnnotation(i - 1)) return true
+        if (word(i - 1) == ".") return word(i - 2) == "std" && scope.binding("std") == null
+        return scope.binding(name) == null && name !in scope.namespace.globals
+    }
+
+    // Walk back over the first argument, including nested types in Map<Option<Vec<T>>, ...>.
+    private fun followsTypeArgument(separator: Int): Boolean {
+        var depth = 0
+        for (i in separator - 1 downTo 0) {
+            when (word(i)) {
+                ">" -> depth++
+                "<" -> {
+                    if (depth == 0) return isContainer(i - 1, 2)
+                    depth--
+                }
+                "=", ":" -> return false
+                ";", "," -> if (depth == 0) return false
+                else -> {
+                    depth -= file.nestingChange(i)
+                    if (depth < 0) return false
+                }
+            }
+        }
+        return false
+    }
+
+    /** Null means ordinary completion. An empty list means all fields are already present. */
+    private fun initializerFields(allowFill: Boolean): List<Suggestion>? {
+        if (word(caret - 1) != "{" && word(caret - 1) != "," && !startsLine) return null
+        val open = file.enclosingDelimiter(caret)
+        if (word(open) != "{" || open in file.parameters) return null
+        val declared = scope.namespace.fields[word(open - 1)] ?: return null
+        // A bare type name can also end a condition, a signature or a declaration.
+        when (word(open - 2)) {
+            "", "{", "[", "(", "\${", ",", ":", "=", "=>", ";", "return", "fail", "move", "try" -> Unit
+            else -> if (open - 1 !in file.lineSeparators) return null
+        }
+        val used = mutableSetOf<String>()
+        var update = false
+        var typeEnd = -1
+        val close = file.forEachTopLevel(open + 1) { i ->
+            if (i < typeEnd) return@forEachTopLevel
+            typeEnd = file.expressionTypeEnd(i)
+            if (caret in i until typeEnd) return null
+            val startsField = i == open + 1 || word(i - 1) == "," || i in file.lineSeparators
+            if (startsField && word(i) == "..") update = true
+            if (startsField && i != editedWord) used.add(word(i))
+        }
+        val after = word(close + 1)
+        if (word(close) == "}" && (after == "=>" || (after == "if" && close + 1 !in file.lineSeparators))) {
+            return null // Struct pattern in a match arm.
+        }
+        val remaining = declared.filterNot { it.name in used }
+        val choices = remaining.map { it.suggestion().copy(initializerField = true) }
+        // Don't let Tab replace an existing identifier or leave its value behind.
+        if (!allowFill || update || word(caret) == ":" || (caret == editedWord && word(caret) !in listOf(",", "}"))) {
+            return choices
+        }
+        val required = remaining.filterNot { it.hasDefault }.map { it.name }
+        if (required.isEmpty()) return choices
+        return choices + Suggestion("Fill required fields", fillFields = required)
+    }
+}
