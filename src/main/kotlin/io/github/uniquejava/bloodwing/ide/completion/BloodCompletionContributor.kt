@@ -18,7 +18,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiFile
 import com.intellij.psi.TokenType
 import io.github.uniquejava.bloodwing.editor.bloodIndent
-import io.github.uniquejava.bloodwing.index.siblings
+import io.github.uniquejava.bloodwing.index.siblingDeclarations
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.syntax.BloodFile
 import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
@@ -39,7 +39,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
         val file = parameters.originalFile
         val analysis = BloodAnalysis.current(parameters.editor.document, file.virtualFile?.url ?: file.name)
-        val completions = BloodCompletions(analysis, file::siblings, start)
+        val completions = BloodCompletions(analysis, file::siblingDeclarations, start)
         for (item in completions.suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))

@@ -14,7 +14,7 @@ private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_
 /** A position-dependent query. Locals, including pending initializers, belong to this walk only. */
 internal class BloodScope(
     private val file: BloodAnalysis,
-    private val siblings: (String) -> List<BloodDeclaration>,
+    private val siblingDeclarations: (namespace: String) -> List<BloodDeclaration>,
     private val caretWord: Int,
     private val startsLine: Boolean,
 ) {
@@ -23,7 +23,7 @@ internal class BloodScope(
     private val resolved = mutableMapOf<String, BloodNamespace>()
     private var section = ""
     val namespace get() = resolved.getOrPut(section) {
-        BloodNamespace(file.namespaces[section].orEmpty() + siblings(section))
+        BloodNamespace(file.namespaces[section].orEmpty() + siblingDeclarations(section))
     }
 
     private fun word(i: Int) = file.word(i)

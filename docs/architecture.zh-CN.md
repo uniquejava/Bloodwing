@@ -13,7 +13,7 @@ flowchart LR
     Doc["编辑中的文档"] --> A["BloodAnalysis"]
     A --> S["BloodScope"]
     Files["其他源文件"] --> I["BloodDeclarationIndex"]
-    P["包的源码规则"] --> Q["siblings"]
+    P["包的源码规则"] --> Q["siblingDeclarations"]
     I --> Q
     Q --> S
     Std["内置签名"] --> S
@@ -21,16 +21,16 @@ flowchart LR
     S --> H["类型提示"]
 ```
 
-1. **读当前文本。** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) 对编辑器里的文本做词法分析，记录命名空间区间、声明、所属类型或服务，以及参数和字段。缓存同时检查文档修改标记与来源。它不保存上次补全时的光标和局部变量。
-2. **找同包声明。** [BloodDeclarationIndex](../src/main/kotlin/io/github/uniquejava/bloodwing/index/BloodDeclarationIndex.kt) 只根据单个文件的内容，按命名空间保存声明摘要。查询时，`siblings` 结合[包的源码范围](../src/main/kotlin/io/github/uniquejava/bloodwing/project/BloodPackage.kt)过滤候选，并排除当前文件。因此更改清单时无需把工作区归属写进每个文件的索引。
+1. **读当前文本。** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) 对编辑器里的文本做词法分析，记录[命名空间区间](../GLOSSARY.md#namespace-section)、声明、所属类型或服务，以及参数和字段。缓存同时检查文档修改标记与来源。它不保存上次补全时的光标和局部变量。
+2. **找同包声明。** [BloodDeclarationIndex](../src/main/kotlin/io/github/uniquejava/bloodwing/index/BloodDeclarationIndex.kt) 只根据单个文件的内容，按[命名空间](../GLOSSARY.md#namespace)保存声明摘要。查询时，`siblingDeclarations` 结合[包的源码范围](../src/main/kotlin/io/github/uniquejava/bloodwing/project/BloodPackage.kt)过滤候选，并排除当前文件。因此更改清单时无需把工作区归属写进每个文件的索引。
 3. **确定接收者。** [BloodScope](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodScope.kt) 沿着当前作用域识别出 `cart` 的类型是 `Vec<Line>`，下标访问得到 `Line`。[BloodNamespace](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodNamespace.kt) 在 `shop` 中解析字段和方法。[订单行定义文件](../test-project/src/shop.blood) 还声明了 `shop.invoice.Line`，其中的 `amount` 属于另一个命名空间。遇到无法唯一确定的声明，插件会放弃依赖该声明的推断。
 4. **呈现结果。** [补全入口](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodCompletionContributor.kt) 负责排序、括号和模板插入。[类型提示](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsProvider.kt) 扫描各个绑定，给 `first` 标出 `Line`，给 `label` 标出 `str`。关闭类型提示不影响补全。
 
-两个入口都将当前文件的 `siblings` 查询函数传给解析逻辑。解析代码知道自己需要哪个命名空间的声明，索引代码单独处理 IntelliJ 的可用状态。索引构建中、文件不属于可查询的包，或索引在查询期间变得不可用时，当前文件和内置签名仍然可用。
+两个入口都将当前文件的 `siblingDeclarations` 查询函数传给解析逻辑。解析代码知道自己需要哪个命名空间的声明，索引代码单独处理 IntelliJ 的可用状态。索引构建中、文件不属于可查询的包，或索引在查询期间变得不可用时，当前文件和内置签名仍然可用。
 
 ## 按职责找代码
 
-[源码根包](../src/main/kotlin/io/github/uniquejava/bloodwing) 是 `io.github.uniquejava.bloodwing`，其中的 `BloodLanguage` 和 `BloodFileType` 定义语言与文件类型。所有 Kotlin 包属于同一个 Gradle 插件工程。这里的 Kotlin 包和用户项目中的 [Blood 包](../GLOSSARY.md) 各有自己的用途。
+[源码根包](../src/main/kotlin/io/github/uniquejava/bloodwing) 是 `io.github.uniquejava.bloodwing`，其中的 `BloodLanguage` 和 `BloodFileType` 定义语言与文件类型。所有 Kotlin 包属于同一个 Gradle 插件工程。这里的 Kotlin 包和用户项目中的 [Blood 包](../GLOSSARY.md#blood-package) 各有自己的用途。
 
 | 想改什么 | 从这里开始 |
 | --- | --- |
@@ -45,8 +45,8 @@ flowchart LR
 
 ### 三条容易混淆的规则
 
-- **工作区与包。** 工作区成员可以共享一个语言服务器。跨文件查询仍然只取同包同命名空间的源码，并应用 `src`、`unloaded`、`batches` 等规则。补全可以读取编辑中的清单，服务器归属使用已保存的工作区清单。
-- **服务与实现。** [Prices](../test-project/src/prices.blood) 声明操作，[Prices.Fixed](../test-project/src/fixed_prices.blood) 提供实现。输入 `Prices.` 只出现一次 `cents`。层内的实现不会凭空产生同名顶层函数。
+- **工作区与包。** [工作区成员](../GLOSSARY.md#workspace-member)可以共享一个语言服务器。跨文件查询仍然只取同包同命名空间的源码，并应用 `src`、`unloaded`、`batches` 等规则。补全可以读取编辑中的清单，服务器归属使用已保存的工作区清单。
+- **[服务](../GLOSSARY.md#service)与[层](../GLOSSARY.md#layer)。** [Prices](../test-project/src/prices.blood) 声明操作，[Prices.Fixed](../test-project/src/fixed_prices.blood) 提供实现。输入 `Prices.` 只出现一次 `cents`。层内的实现不会凭空产生同名顶层函数。
 - **私有访问。** 在 Blood 0.0.26 中，同包同命名空间的另一文件可用裸名调用普通私有函数 `item_count`，加上命名空间限定反而会被拒绝。私有关联方法只在声明文件可用。因此索引不能简单丢弃所有私有声明。
 
 上述案例来自 [#13](https://github.com/uniquejava/Bloodwing/issues/13)。修改时可对照[跨文件编辑器测试](../src/test/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodPackageCompletionTest.kt)和[类型提示测试](../src/test/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsTest.kt)，再按[小店演示步骤](../README.zh-CN.md#开发)手测。
@@ -55,7 +55,7 @@ flowchart LR
 
 Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际初始化响应未声明补全或行内类型提示。只有 [LSP 适配器](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp/BloodLspServerSupportProvider.kt) 依赖 IntelliJ 的 LSP 模块，通过[可选描述文件](../src/main/resources/META-INF/blood-lsp.xml)注册。项目未受信任、找不到工具链或文件不在支持的包里时，不启动外部进程。
 
-[插件描述文件](../src/main/resources/META-INF/plugin.xml)里的插件 ID 和 Kotlin 根包同名。迁移实现类时保持插件 ID、索引名和设置标识稳定。`dev.mhartington.blood` 是上游插件的 ID，保留在不兼容声明中，防止两个插件同时注册 Blood。构建时会将含原作者版权声明的 [MIT 许可证](../LICENSE)打进 JAR。
+移动实现类时，同步更新[主描述文件](../src/main/resources/META-INF/plugin.xml)和可选描述文件中的类名。保留[插件 ID 和上游不兼容声明](../AGENTS.md#rules-that-are-easy-to-break)，保持索引名和设置标识稳定。[构建脚本](../build.gradle.kts)会将[原始许可证](../README.zh-CN.md#致谢与许可证)放进 JAR 的 `META-INF/LICENSE`。
 
 ## RustRover 调研
 

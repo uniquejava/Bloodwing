@@ -34,18 +34,11 @@ BLOOD_CORPUS=/path/to/blood ./gradlew test       # also lex every .blood file in
 
 ## Where things are
 
-Kotlin sources are in `src/main/kotlin/io/github/uniquejava/bloodwing/`. See the [architecture guide](docs/architecture.md) for the package map and data flow.
+Kotlin sources are in `src/main/kotlin/io/github/uniquejava/bloodwing/`. Use the [package map](docs/architecture.md#package-map) to find the code for a feature.
 
-| To change | Edit |
-|---|---|
-| Lexer, contextual keywords, tokens and flat PSI | `lang/syntax/` (check `BloodWords.kt` and `isContextualKeyword` together) |
-| File analysis, scope resolution and built-in signatures | `lang/analysis/`, `lang/resolve/`, `lang/std/` |
-| Package sources, workspace membership and cross-file queries | `project/`, `index/` |
-| Completion, type hints and token colors | `ide/completion/`, `ide/hints/`, `ide/highlighting/` |
-| Folding, formatting, comments, braces, quotes, `${}`, Enter | `editor/` |
-| Executable discovery and language server startup | `toolchain/`, `lsp/` |
-| New > Blood File | `ide/actions/NewBloodFileAction.kt`, `src/main/resources/fileTemplates/internal/` |
-| Extension registration | `src/main/resources/META-INF/plugin.xml` |
+- Check `BloodWords.kt` and `isContextualKeyword` in `BloodLexer.kt` together when changing keywords.
+- Register extensions in `src/main/resources/META-INF/plugin.xml`. Keep optional LSP registrations in `blood-lsp.xml`.
+- For New > Blood File, check `ide/actions/NewBloodFileAction.kt` and `src/main/resources/fileTemplates/internal/` together.
 
 ## Rules that are easy to break
 

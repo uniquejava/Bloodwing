@@ -40,14 +40,14 @@ private val outputs = listOf(
 
 internal class BloodCompletions(
     private val file: BloodAnalysis,
-    siblings: (String) -> List<BloodDeclaration>,
+    siblingDeclarations: (namespace: String) -> List<BloodDeclaration>,
     start: Int,
 ) {
     private val caret = file.wordAt(start)
     private val editedWord = if (file.startsAt(caret, start)) caret else -1
     private val startsLine = file.startsLine(caret, start)
     private val inSignature = caret in file.signatures
-    private val scope = BloodScope(file, siblings, caret, startsLine)
+    private val scope = BloodScope(file, siblingDeclarations, caret, startsLine)
 
     private fun word(i: Int) = file.word(i)
     private fun BloodSymbol.suggestion() = Suggestion(name, type, args)

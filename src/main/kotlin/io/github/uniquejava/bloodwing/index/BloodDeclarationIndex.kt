@@ -81,7 +81,7 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
     }
 }
 
-internal fun PsiFile.siblings(namespace: String): List<BloodDeclaration> {
+internal fun PsiFile.siblingDeclarations(namespace: String): List<BloodDeclaration> {
     val current = virtualFile ?: return emptyList()
     if (DumbService.isDumb(project) || namespace.startsWith('<')) return emptyList()
     val sources = current.bloodSources() ?: return emptyList()

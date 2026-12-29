@@ -13,7 +13,7 @@ flowchart LR
     Doc["Editor document"] --> A["BloodAnalysis"]
     A --> S["BloodScope"]
     Files["Other source files"] --> I["BloodDeclarationIndex"]
-    P["Package source rules"] --> Q["siblings"]
+    P["Package source rules"] --> Q["siblingDeclarations"]
     I --> Q
     Q --> S
     Std["Built-in signatures"] --> S
@@ -21,16 +21,16 @@ flowchart LR
     S --> H["Type hints"]
 ```
 
-1. **Read the current text.** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) records namespace sections, declarations, owners, parameters and fields. It reuses a snapshot while the document stamp and source identity match. The snapshot holds no caret or local scope from the previous request.
-2. **Find declarations in other files.** [BloodDeclarationIndex](../src/main/kotlin/io/github/uniquejava/bloodwing/index/BloodDeclarationIndex.kt) groups declarations by namespace using only the indexed file. At query time, `siblings` applies the [package source rules](../src/main/kotlin/io/github/uniquejava/bloodwing/project/BloodPackage.kt) and excludes the current file. A manifest edit can change the result without changing the indexed declarations.
+1. **Read the current text.** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) records [namespace sections](../GLOSSARY.md#namespace-section), declarations, owners, parameters and fields. It reuses a snapshot while the document stamp and source identity match. The snapshot holds no caret or local scope from the previous request.
+2. **Find declarations in other files.** [BloodDeclarationIndex](../src/main/kotlin/io/github/uniquejava/bloodwing/index/BloodDeclarationIndex.kt) groups declarations by [namespace](../GLOSSARY.md#namespace) using only the indexed file. At query time, `siblingDeclarations` applies the [package source rules](../src/main/kotlin/io/github/uniquejava/bloodwing/project/BloodPackage.kt) and excludes the current file. A manifest edit can change the result without changing the indexed declarations.
 3. **Resolve the receiver.** [BloodScope](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodScope.kt) finds the local binding for `cart`. Indexing a `Vec<Line>` yields a `Line`. [BloodNamespace](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodNamespace.kt) looks up the fields and methods in `shop`. The [same source file](../test-project/src/shop.blood) also declares `shop.invoice.Line`. Its `amount` field belongs to that namespace. An ambiguous declaration stops inference that depends on it.
 4. **Present the result.** The [completion contributor](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodCompletionContributor.kt) handles priority, parentheses and template insertion. The [type hints provider](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsProvider.kt) visits bindings and shows `Line` for `first` and `str` for `label`. Turning hints off leaves completion available.
 
-Both editor entry points pass a `siblings` lookup bound to the current file. Resolution asks for declarations by namespace. The index adapter handles IntelliJ index availability. If the project is indexing, the source scope is unknown or the index becomes unavailable during a query, current-file declarations and built-in signatures remain available.
+Both editor entry points pass a `siblingDeclarations` lookup bound to the current file. Resolution asks for declarations by namespace. The index adapter handles IntelliJ index availability. If the project is indexing, the source scope is unknown or the index becomes unavailable during a query, current-file declarations and built-in signatures remain available.
 
 ## Package map
 
-The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is `io.github.uniquejava.bloodwing`. It holds `BloodLanguage` and `BloodFileType`. All Kotlin packages belong to one Gradle plugin project. The [glossary](../GLOSSARY.md) describes the Blood packages found in users’ projects.
+The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is `io.github.uniquejava.bloodwing`. It holds `BloodLanguage` and `BloodFileType`. All Kotlin packages belong to one Gradle plugin project. A [Blood package](../GLOSSARY.md#blood-package) belongs to a user’s Blood project.
 
 | Change | Start here |
 | --- | --- |
@@ -45,8 +45,8 @@ The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is 
 
 ### Three distinctions that affect completion
 
-- **Workspace and package.** Members of a workspace can share a language server. Cross-file lookup stays within one package and namespace, applying `src`, `unloaded` and `batches`. Completion sees pending manifest edits. Server selection uses saved workspace membership.
-- **Service and layer.** [Prices](../test-project/src/prices.blood) declares an operation. [Prices.Fixed](../test-project/src/fixed_prices.blood) supplies its implementation. Completing `Prices.` offers `cents` once. The implementation adds no free function.
+- **Workspace and package.** [Workspace members](../GLOSSARY.md#workspace-member) can share a language server. Cross-file lookup stays within one package and namespace, applying `src`, `unloaded` and `batches`. Completion sees pending manifest edits. Server selection uses saved workspace membership.
+- **[Service](../GLOSSARY.md#service) and [layer](../GLOSSARY.md#layer).** [Prices](../test-project/src/prices.blood) declares an operation. [Prices.Fixed](../test-project/src/fixed_prices.blood) supplies its implementation. Completing `Prices.` offers `cents` once. The implementation adds no free function.
 - **Private access.** In Blood 0.0.26 a different file in the same package and namespace can call the private function `item_count` by its bare name. A qualified call fails. Private associated methods are file-local. Dropping every private declaration from the index would lose valid calls.
 
 See [#13](https://github.com/uniquejava/Bloodwing/issues/13) for the original requirements. Check the [cross-file editor tests](../src/test/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodPackageCompletionTest.kt) and [type hint tests](../src/test/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsTest.kt), then try the [shop walkthrough](../README.md#development).
@@ -55,7 +55,7 @@ See [#13](https://github.com/uniquejava/Bloodwing/issues/13) for the original re
 
 Blood 0.0.26 provides diagnostics, hover and navigation through its language server. Its initialization response advertised neither completion nor inlay hints. Only the [LSP adapter](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp/BloodLspServerSupportProvider.kt) uses the IntelliJ LSP module, registered through an [optional descriptor](../src/main/resources/META-INF/blood-lsp.xml). Startup requires a trusted project, an eligible package and a Blood executable.
 
-The plugin ID in [plugin.xml](../src/main/resources/META-INF/plugin.xml) matches the Kotlin root package. Keep the plugin ID, index name and settings identifiers stable when moving classes. The upstream plugin ID `dev.mhartington.blood` stays in the incompatibility declaration because both plugins register Blood. The JAR includes the [MIT license](../LICENSE) with the original copyright notice.
+When moving classes, update implementation names in [plugin.xml](../src/main/resources/META-INF/plugin.xml) and the optional descriptor. Keep the [plugin identity and incompatibility declaration](../AGENTS.md#rules-that-are-easy-to-break), index name and settings identifiers stable. The [build](../build.gradle.kts) packages the [original license](../README.md#credits-and-license) as `META-INF/LICENSE` in the JAR.
 
 ## Lessons from RustRover
 
