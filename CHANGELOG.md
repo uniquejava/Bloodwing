@@ -24,6 +24,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
+- Local builds and the shared IDEA run configuration now use the plugin version from `gradle.properties`.
 - Cross-file completion and hints respect workspace exclusions, source batches and nested workspaces. An unfinished field value no longer produces a type hint.
 - Completion and local type hints now resolve names in the current namespace and scope, including when you reopen a namespace later in the file.
 - Bloodwing has a new wing logo in the plugin manager. Files keep the Blood droplet icon.

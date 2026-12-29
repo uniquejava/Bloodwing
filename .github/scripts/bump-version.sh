@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# Raises `version` in gradle.properties and prints the new one.
+# Updates `version` in gradle.properties and prints the new one.
 # Refuses when CHANGELOG.md has nothing to release.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 part=${1:?usage: bump-version.sh patch|minor|major}
 current=$(sed -n 's/^version *= *//p' gradle.properties)
-[[ $current =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "unexpected version '$current' in gradle.properties" >&2; exit 1; }
+base=${current%-beta}
+[[ $base =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "unexpected version '$current' in gradle.properties" >&2; exit 1; }
 major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
 case $part in
   major) next="$((major + 1)).0.0" ;;
   minor) next="$major.$((minor + 1)).0" ;;
-  patch) next="$major.$minor.$((patch + 1))" ;;
+  patch)
+    if [[ $current == "$base" ]]; then
+      next="$major.$minor.$((patch + 1))"
+    else
+      next="$base"
+    fi ;;
   *) echo "unknown part '$part': use patch, minor or major" >&2; exit 1 ;;
 esac
 
