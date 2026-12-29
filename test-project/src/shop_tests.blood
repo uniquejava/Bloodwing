@@ -30,6 +30,8 @@ test "fill required fields" {
 // Open just this file. Try each edit separately, then undo it.
 // In needs, replace Prices with Pr and choose Prices. The fixed layer should be absent.
 // Retype the dot after Prices and accept cents with Tab. Keep the original l.sku argument.
+// Temporarily add unloaded: ["src/**/prices.blood"] to package.blood. The cents suggestion
+// and the price hint should disappear together. Undo the manifest edit to restore both.
 priv fn unit_price(l: Line) -> u64 needs { Prices } {
     let price = Prices.cents(l.sku)
     price
@@ -37,7 +39,7 @@ priv fn unit_price(l: Line) -> u64 needs { Prices } {
 
 test "complete a cart across files" {
     // Empty the braces. Basic Completion → Fill required fields inserts only sku.
-    // Type "tea" and press Tab. The hint for tea should read Line.
+    // While sku has no value, tea has no hint. Type "tea" and press Tab to see Line.
     let tea = Line { sku: "tea" }
     // Delete .new and retype the dot. Accept new and keep the arguments and ?.
     let mug = Line.new("mug", 2)?

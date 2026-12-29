@@ -1,24 +1,42 @@
-package dev.mhartington.blood.lsp
+package dev.mhartington.blood
 
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.psi.TokenType
-import dev.mhartington.blood.BloodLexer
 import dev.mhartington.blood.BloodTokenTypes as T
-import dev.mhartington.blood.manifestString
 import java.io.IOException
 
 private val MEMBERS = Key.create<Pair<Long, List<String>>>("bloodwing.workspace.members")
 
-/** Each active descriptor checks the same file. Parse once per saved manifest revision. */
-internal fun VirtualFile.includesPackage(directory: VirtualFile): Boolean {
+// A nested workspace.blood can also be an ordinary module. Only a Workspace value starts a boundary.
+internal fun VirtualFile.hasWorkspaceManifest(): Boolean {
+    val file = findChild("workspace.blood") ?: return false
+    if (file.isDirectory) return false
+    val document = FileDocumentManager.getInstance().getDocument(file) ?: return false
+    val lexer = BloodLexer()
+    lexer.start(document.immutableCharSequence)
+    lexer.skipManifestTrivia()
+    if (lexer.tokenType == T.DOT) {
+        lexer.advance()
+        lexer.skipManifestTrivia()
+    }
+    if (lexer.tokenType == null || lexer.tokenText != "Workspace") return false
+    lexer.advance()
+    lexer.skipManifestTrivia()
+    return lexer.tokenType == T.LBRACE
+}
+
+/** Completion sees pending edits. Server descriptors continue to use the saved workspace. */
+internal fun VirtualFile.includesPackage(directory: VirtualFile, useEditor: Boolean = false): Boolean {
     if (isDirectory) return false
     val path = VfsUtilCore.getRelativePath(directory, parent, '/') ?: return false
-    val stamp = modificationStamp
-    val cached = getUserData(MEMBERS)?.takeIf { (revision, _) -> revision == stamp }
+    val editor = if (useEditor) FileDocumentManager.getInstance().getCachedDocument(this) else null
+    val holder = editor ?: this
+    val stamp = editor?.modificationStamp ?: modificationStamp
+    val cached = holder.getUserData(MEMBERS)?.takeIf { (revision, _) -> revision == stamp }
     val members = cached?.second ?: try {
-        memberPaths(VfsUtilCore.loadText(this)).also { putUserData(MEMBERS, stamp to it) }
+        memberPaths(editor?.immutableCharSequence ?: VfsUtilCore.loadText(this)).also { holder.putUserData(MEMBERS, stamp to it) }
     } catch (_: IOException) {
         return false
     }
@@ -38,13 +56,12 @@ private fun matchesMember(pattern: String, path: String): Boolean {
 }
 
 /** Read only the members array. Comments, default targets and grants can also contain paths. */
-private fun memberPaths(text: String): List<String> {
+private fun memberPaths(text: CharSequence): List<String> {
     val lexer = BloodLexer()
     lexer.start(text)
     fun next() {
-        do {
-            lexer.advance()
-        } while (lexer.tokenType == TokenType.WHITE_SPACE || T.COMMENTS.contains(lexer.tokenType))
+        lexer.advance()
+        lexer.skipManifestTrivia()
     }
     while (lexer.tokenType != null && !(lexer.tokenType == T.IDENTIFIER && lexer.tokenText == "members")) {
         next()

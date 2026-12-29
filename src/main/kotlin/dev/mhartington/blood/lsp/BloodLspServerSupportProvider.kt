@@ -11,6 +11,7 @@ import com.intellij.platform.lsp.api.LspServerSupportProvider
 import com.intellij.platform.lsp.api.LspServerSupportProvider.LspServerStarter
 import com.intellij.util.EnvironmentUtil
 import dev.mhartington.blood.BloodFileType
+import dev.mhartington.blood.includesPackage
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path

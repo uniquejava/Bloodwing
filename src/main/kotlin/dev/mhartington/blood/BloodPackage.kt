@@ -8,8 +8,9 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.TokenType
 import dev.mhartington.blood.BloodTokenTypes as T
 
-private val sourceKeys = setOf("name", "src", "unloaded")
-private data class SourceLayout(val src: String, val unloaded: List<String>)
+private val sourceKeys = setOf("name", "src", "unloaded", "batches")
+internal data class SourceBatch(val include: List<String>, val exclude: List<String>)
+private data class SourceLayout(val src: String, val unloaded: List<String>, val batches: List<SourceBatch>)
 private data class ManifestRevision(val stamp: Long, val layout: SourceLayout?)
 private val manifestRevision = Key.create<ManifestRevision>("bloodwing.package.src")
 
@@ -25,35 +26,72 @@ internal fun VirtualFile.bloodSources(): BloodSources? {
     val layout = revision.layout ?: return null
     val base = manifest.parent
     val root = if (layout.src.isEmpty()) base else base.findFileByRelativePath(layout.src) ?: return null
-    return BloodSources(base, root, layout.unloaded).takeIf { this in it }
+    if (generateSequence(root) { it.parent }.takeWhile { it != base }.any { it.hasWorkspaceManifest() }) return null
+    // src is package-relative. Pathspecs in a workspace member are checkout-relative.
+    // Keep the index scope at the package's source root in both cases.
+    val implicit = layout.unloaded.isEmpty() && layout.batches.isEmpty()
+    val workspace = if (implicit) null else generateSequence(base.parent) { it.parent }
+        .firstOrNull { it.findChild("workspace.blood")?.includesPackage(base, useEditor = true) == true }
+    return BloodSources(workspace ?: base, root, layout.unloaded, layout.batches).takeIf { this in it }
 }
 
-internal class BloodSources(private val base: VirtualFile, val root: VirtualFile, private val unloaded: List<String>) {
+internal class BloodSources(
+    private val pathBase: VirtualFile,
+    val root: VirtualFile,
+    private val unloaded: List<String>,
+    private val batches: List<SourceBatch>,
+) {
     operator fun contains(file: VirtualFile): Boolean {
-        if (file.name == "package.blood" || file.name == "workspace.blood") return false
+        if (file.name.startsWith('.') || file.name == "package.blood") return false
+        if (file.name == "workspace.blood" && file.parent.hasWorkspaceManifest()) return false
         if (!VfsUtilCore.isAncestor(root, file, true)) return false
         var directory = file.parent
         while (directory != root) {
-            if (directory.name.startsWith('.') || directory.findChild("package.blood") != null) return false
+            if (directory.name.startsWith('.') || directory.findChild("package.blood") != null ||
+                directory.hasWorkspaceManifest()
+            ) return false
             directory = directory.parent
         }
-        if (unloaded.isEmpty()) return true
-        val path = VfsUtilCore.getRelativePath(file, base, '/') ?: return false
-        return unloaded.none { matches(it, path) }
+        if (unloaded.isEmpty() && batches.isEmpty()) return true
+        val path = VfsUtilCore.getRelativePath(file, pathBase, '/') ?: return false
+        if (unloaded.any { matches(it, path) }) return false
+        // Like blood check, include test batches. Excludes apply only within their own batch.
+        return batches.isEmpty() || batches.any { batch ->
+            batch.include.any { matches(it, path) } && batch.exclude.none { matches(it, path) }
+        }
     }
 
-    // Blood's * can cross directories. A plain directory path includes its descendants.
+    // Blood's * crosses slashes. A whole **/ segment consumes zero or more directories.
     private fun matches(pattern: String, path: String): Boolean {
         if ('*' !in pattern) return path == pattern || path.startsWith(pattern.trimEnd('/') + "/")
-        val parts = pattern.split('*')
-        if (!path.startsWith(parts.first()) || !path.endsWith(parts.last())) return false
-        var offset = parts.first().length
-        for (i in 1 until parts.lastIndex) {
-            val found = path.indexOf(parts[i], offset)
-            if (found < 0) return false
-            offset = found + parts[i].length
+        var p = 0
+        var i = 0
+        var resume = -1
+        var matched = 0
+        var directories = false
+        while (i < path.length || p < pattern.length) {
+            when {
+                pattern.getOrNull(p) == '*' -> {
+                    directories = (p == 0 || pattern[p - 1] == '/') && pattern.startsWith("**/", p)
+                    p += if (directories) 3 else 1
+                    resume = p
+                    matched = i
+                }
+                i < path.length && pattern.getOrNull(p) == path[i] -> {
+                    p++
+                    i++
+                }
+                resume < 0 || matched == path.length -> return false
+                else -> {
+                    // Retry after the last wildcard, extending it by one character or directory.
+                    matched = if (directories) path.indexOf('/', matched) + 1 else matched + 1
+                    if (matched == 0) return false
+                    i = matched
+                    p = resume
+                }
+            }
         }
-        return offset <= path.length - parts.last().length
+        return true
     }
 }
 
@@ -61,24 +99,64 @@ internal class BloodSources(private val base: VirtualFile, val root: VirtualFile
 private fun readSourceLayout(text: CharSequence): SourceLayout? {
     val lexer = BloodLexer()
     lexer.start(text)
-    fun skipTrivia() {
-        while (lexer.tokenType == TokenType.WHITE_SPACE || T.COMMENTS.contains(lexer.tokenType)) lexer.advance()
-    }
     fun next() {
+        ProgressManager.checkCanceled()
         lexer.advance()
-        skipTrivia()
+        lexer.skipManifestTrivia()
     }
-    skipTrivia()
+    fun patterns(): List<String>? {
+        if (lexer.tokenType != T.LBRACKET) return null
+        next()
+        val result = mutableListOf<String>()
+        while (lexer.tokenType != T.RBRACKET) {
+            if (lexer.tokenType != T.COMMA) {
+                val pattern = lexer.manifestString() ?: return null
+                result.add(pattern.removePrefix("./"))
+            }
+            next()
+        }
+        return result
+    }
+    fun readBatches(): List<SourceBatch>? {
+        if (lexer.tokenType != T.LBRACKET) return null
+        next()
+        val result = mutableListOf<SourceBatch>()
+        while (lexer.tokenType != T.RBRACKET) {
+            if (lexer.tokenType == null || lexer.tokenText != "Batch") return null
+            next()
+            if (lexer.tokenType != T.LBRACE) return null
+            next()
+            var include = emptyList<String>()
+            var exclude = emptyList<String>()
+            while (lexer.tokenType != T.RBRACE) {
+                if (lexer.tokenType == null) return null
+                if (lexer.tokenType == T.IDENTIFIER && (lexer.tokenText == "include" || lexer.tokenText == "exclude")) {
+                    val key = lexer.tokenText
+                    next()
+                    if (lexer.tokenType != T.COLON) return null
+                    next()
+                    val paths = patterns() ?: return null
+                    if (key == "include") include = paths else exclude = paths
+                }
+                next()
+            }
+            result.add(SourceBatch(include, exclude))
+            next()
+            if (lexer.tokenType == T.COMMA) next()
+        }
+        return result
+    }
+    lexer.skipManifestTrivia()
     if (lexer.tokenType == null || lexer.tokenText != "Package") return null
     next()
     if (lexer.tokenType != T.LBRACE) return null
     var depth = 1
     var named = false
     var src: String? = null
-    val unloaded = mutableListOf<String>()
+    var unloaded = emptyList<String>()
+    var batches = emptyList<SourceBatch>()
     next()
     while (lexer.tokenType != null) {
-        ProgressManager.checkCanceled()
         when (lexer.tokenType) {
             T.LBRACE, T.LBRACKET -> depth++
             T.RBRACKET -> depth--
@@ -98,23 +176,18 @@ private fun readSourceLayout(text: CharSequence): SourceLayout? {
                         if (src != null || value.startsWith('/') || ".." in value.split('/')) return null
                         src = value.split('/').filterNot { it.isEmpty() || it == "." }.joinToString("/")
                     }
-                    "unloaded" -> {
-                        if (lexer.tokenType != T.LBRACKET) return null
-                        next()
-                        while (lexer.tokenType != T.RBRACKET) {
-                            if (lexer.tokenType != T.COMMA) {
-                                val pattern = lexer.manifestString() ?: return null
-                                unloaded.add(pattern.removePrefix("./"))
-                            }
-                            next()
-                        }
-                    }
+                    "unloaded" -> unloaded = patterns() ?: return null
+                    "batches" -> batches = readBatches() ?: return null
                 }
             }
         }
         next()
     }
-    return if (named && depth == 0) SourceLayout(src.orEmpty(), unloaded) else null
+    return if (named && depth == 0) SourceLayout(src.orEmpty(), unloaded, batches) else null
+}
+
+internal fun BloodLexer.skipManifestTrivia() {
+    while (tokenType == TokenType.WHITE_SPACE || T.COMMENTS.contains(tokenType)) advance()
 }
 
 internal fun BloodLexer.manifestString(): String? {

@@ -8,6 +8,7 @@ import dev.mhartington.blood.BloodDeclaration.Kind
 
 internal val effectClauses = setOf("needs", "fails")
 private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
+private val typePunctuation = setOf("<", ">", ",", ".", "[", "]", ";", "(", ")", "->", "|", "||", "$")
 
 internal fun String.isCompleteRawString(): Boolean {
     val quote = indexOf('"')
@@ -49,7 +50,8 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     if (text in declarationKeywords) declarationHeads.add(words.size)
                     if (text in effectClauses) effectBraces.add(words.size + 1)
                 }
-                if (!canEndValue && (kind == BloodTokenTypes.COMMA || kind == BloodTokenTypes.RPAREN)) {
+                if (!canEndValue && (kind == BloodTokenTypes.COMMA || kind == BloodTokenTypes.RPAREN ||
+                        kind == BloodTokenTypes.RBRACE || kind == BloodTokenTypes.RBRACKET)) {
                     unfinishedArguments.add(words.size)
                 }
                 canEndValue = when (kind) {
@@ -189,12 +191,18 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val name = word(open - 1)
         val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
         var fallible = false
+        var inContract = false
         val receiver = owner?.name ?: if (method) word(i + 1) else null
         while (j < words.size && word(j) !in listOf("fn", ";", "}", "namespace")) {
-            if (word(j) == "fails" && word(j - 1) != ".") fallible = true
+            // Effect rows precede contracts. In "requires fails { ... }" the brace opens the body.
+            if (word(j - 1) != "." && (word(j) == "requires" || word(j) == "ensures")) inContract = true
+            if (word(j) in effectClauses) {
+                val clause = !inContract && word(j - 1) !in listOf(".", "->", "view", "<", ",", "from")
+                if (clause && word(j) == "fails") fallible = true
+                if (clause && word(j + 1) == "{") effectBraces.add(j + 1) else effectBraces.remove(j + 1)
+            }
             if (word(j) == "{") {
-                if (word(j - 1) in effectClauses || word(j - 1) == "requires" || word(j - 1) == "ensures") {
-                    if (word(j - 1) in effectClauses) effectBraces.add(j)
+                if (j in effectBraces || word(j - 1) == "requires" || word(j - 1) == "ensures") {
                     j = forEachTopLevel(j + 1) {}
                 } else {
                     parameters[j] = args
@@ -284,10 +292,15 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         var i = open
         var depth = 0
         do {
-            // In pick(a < 3, b > (1)), the comma separates comparisons, not types.
-            if (expression && depth == 1 && (word(i - 1) == "<" || word(i - 1) == ",") &&
-                word(i).firstOrNull()?.isDigit() == true && word(open - 1) != "simd"
-            ) return open
+            // In pick(a < b + 1, b > (1)), the comma separates comparisons, not types.
+            if (expression) {
+                val token = word(i)
+                val first = token.firstOrNull() ?: return open
+                if (!first.isLetterOrDigit() && first != '_' && token !in typePunctuation) return open
+                if (first.isDigit() && depth == 1 && (word(i - 1) == "<" || word(i - 1) == ",") &&
+                    word(open - 1) != "simd"
+                ) return open
+            }
             when (word(i)) {
                 "<" -> depth++
                 ">" -> depth--

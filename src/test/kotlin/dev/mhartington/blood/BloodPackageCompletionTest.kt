@@ -447,6 +447,22 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertEmpty(names())
     }
 
+    fun testClosingDelimitersDoNotCompleteUnfinishedValues() {
+        shop(lines)
+        val code = """
+            fn f(lines: Vec<Line>) {
+                let tea = Line { sku: }
+                let mug = Line { sku: "mug", qty: 1 + }
+                let label = describe(Line { sku: })
+                let first = lines[1 + ]
+                tea.<caret>
+            }
+        """.trimIndent()
+        open(code)
+        checkHints(code.replace("<caret>", ""))
+        assertEmpty(names())
+    }
+
     fun testPropagationUsesTheSuccessTypeOfTheDeclaredCall() {
         shop(lines + "\npub fn parsed() -> Result<Line, TooMany> {}\npub fn some_line() -> Option<Line> {}")
         val code = """
@@ -489,6 +505,77 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertEmpty(names())
     }
 
+    fun testWorkspaceMemberExcludesUnloadedDeclarationsFromHintsAndCompletion() {
+        val member = "apps/shop"
+        val workspace = myFixture.addFileToProject("workspace.blood", """Workspace { members: ["apps/*"] }""")
+        myFixture.addFileToProject("apps/other/package.blood", """Package { name: "other" }""")
+        val manifest = myFixture.addFileToProject("$member/package.blood",
+            """Package { name: "shop", src: "src", unloaded: ["apps/shop/src/refusals/*.blood"] }""")
+        myFixture.addFileToProject("$member/src/refusals/no.blood", "namespace shop\npub struct Line { wrong: str }")
+        myFixture.addFileToProject("$member/src/model.blood", "namespace shop\npub struct Line { qty: u64 }")
+        val caller = "fn read(line: Line) { let n = line.qty\n line.<caret> }"
+        open(caller, "$member/src/shop_tests.blood")
+        val source = caller.replace("<caret>", "")
+        checkHints(source.replace("let n", "let n«u64»"))
+        assertEquals(listOf("qty"), names())
+        replace(manifest, manifest.text.replace("refusals/*.blood", "model.blood"))
+        checkHints(source)
+        assertEquals(listOf("wrong"), names())
+        replace(workspace, """Workspace { members: ["apps/other"] }""")
+        replace(manifest, manifest.text.replace("apps/shop/src/model.blood", "src/refusals/*.blood"))
+        assertEquals(listOf("qty"), names())
+    }
+
+    fun testGlobstarExcludesDirectAndNestedFilesButKeepsSiblingPaths() {
+        myFixture.addFileToProject("package.blood",
+            """Package { name: "shop", unloaded: ["src/**/old.blood"] }""")
+        for (path in listOf("old.blood", "tools/old.blood", "tools/v1/old.blood")) {
+            myFixture.addFileToProject("src/$path", "namespace shop\npub struct Line { wrong: str }")
+        }
+        myFixture.addFileToProject("src/gold.blood", "namespace shop\npub struct Line { qty: u64 }")
+        open("fn read(line: Line) { line.<caret> }")
+        assertEquals(listOf("qty"), names())
+    }
+
+    fun testOnlyFilesSelectedByABatchContributeDeclarations() {
+        val manifest = myFixture.addFileToProject("package.blood", """
+            Package {
+                name: "shop", src: "src"
+                batches: [
+                    Batch { name: "main", include: ["src/models/"], exclude: ["src/models/legacy"] }
+                    Batch { name: "tests", marks: [.Test], include: ["src/*_tests.blood"] }
+                ]
+            }
+        """.trimIndent())
+        myFixture.addFileToProject("src/models/model.blood", "namespace shop\npub struct Line { qty: u64 }")
+        myFixture.addFileToProject("src/models/legacy/model.blood", "namespace shop\npub struct Line { sku: str }")
+        myFixture.addFileToProject("src/other.blood", "namespace shop\npub struct Line { wrong: bool }")
+        val caller = "fn read(line: Line) { let n = line.qty\n line.<caret> }"
+        open(caller)
+        val source = caller.replace("<caret>", "")
+        assertEquals(listOf("qty"), names())
+        checkHints(source.replace("let n", "let n«u64»"))
+        replace(manifest, manifest.text.replace("models/legacy", "models/model.blood"))
+        assertEquals(listOf("sku"), names())
+        checkHints(source)
+        replace(manifest, manifest.text.replace("*_tests.blood", "other.blood"))
+        assertEmpty(names())
+    }
+
+    fun testSourceNamedWorkspaceIsDistinctFromANestedWorkspaceBoundary() {
+        myFixture.addFileToProject("package.blood", """Package { name: "shop", src: "src" }""")
+        myFixture.addFileToProject("src/workspace.blood", "namespace shop\npub struct Line { qty: u64 }")
+        myFixture.addFileToProject("src/.old.blood", "namespace shop\npub struct Line { hidden: str }")
+        val nested = myFixture.addFileToProject("src/tools/workspace.blood", "// tools\nWorkspace { members: [\"*\"] }")
+        myFixture.addFileToProject("src/tools/other.blood", "namespace shop\npub struct Cart { items: str }")
+        open("fn read(line: Line) { line.<caret> }")
+        assertEquals(listOf("qty"), names())
+        open("fn read(cart: Cart) { cart.<caret> }", "src/other_tests.blood")
+        assertEmpty(names())
+        replace(nested, "namespace shop")
+        assertEquals(listOf("items"), names())
+    }
+
     fun testIndexingKeepsLocalHintsAndRestoresPackageHints() {
         shop(lines)
         val code = "priv struct Local { sku: str }\nfn f(l: Line) {\n let local = Local { sku: l.sku }\n let n = l.qty\n}"
@@ -503,13 +590,25 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         verify(local.replace("let n", "let n/*<# : u64 #>*/"))
     }
 
+    fun testContractParameterNamedFailsDoesNotRequireErrorPropagation() {
+        shop("""pub fn answer(fails: bool) -> str requires fails { "yes" }""")
+        val code = "fn read() { let result = answer(true)\n answer(true).<caret> }"
+        open(code)
+        checkHints(code.replace("<caret>", "").replace("let result", "let result«str»"))
+        assertContainsElements(names(), "trim", "len")
+        open("fn label(fails: bool, text: str) -> str requires fails { text.<caret> }", "contract.blood")
+        assertContainsElements(names(), "trim", "len")
+    }
+
     fun testComparisonsStillSeparateCallArguments() {
         shop("pub fn pick(x: bool, y: bool) -> str {}")
         val code = """
             fn f(a: u64, b: u64) {
                 let label«str» = pick(2u64 < 3, 4u64 > (1))
                 let other«str» = pick(a < 3, b > (1))
-                pick(a < b, 4u64 > (1)).<caret>
+                let last«str» = pick(a < b, 4u64 > (1))
+                let result«str» = pick(a < b + 1, b > (1))
+                pick(a < b + 1, b > (1)).<caret>
             }
         """.trimIndent()
         open(code.replace(Regex("«[^»]+»"), ""))
