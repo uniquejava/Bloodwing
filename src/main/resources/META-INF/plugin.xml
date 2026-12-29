@@ -62,6 +62,7 @@
                                              nameKey="inlay.variable.types.name"
                                              descriptionKey="inlay.variable.types.description"/>
         <completion.contributor language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.completion.BloodCompletionContributor"/>
+        <codeInsight.parameterInfo language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.hints.BloodParameterInfoHandler"/>
         <lang.commenter language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodCommenter"/>
         <lang.braceMatcher language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodBraceMatcher"/>
         <lang.quoteHandler language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodQuoteHandler"/>

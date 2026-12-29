@@ -21,6 +21,7 @@
 无需安装 Blood 工具链即可使用以下功能。
 
 - 在同一包、同一命名空间内跨文件补全名称和成员。试试在[小店示例](test-project/src/shop_tests.blood)中输入 `cart[0].` 查看成员。
+- 输入 `(` 或接受调用补全后，**Parameter Info** 会高亮当前参数。在 `Line.new("tea", 2)` 中，光标越过逗号时，高亮从 `move sku: str` 切换到 `qty: u64`。可用 **View → Parameter Info** 手动打开。在代码补全设置中启用 **Show full method signatures**，还可查看函数名、返回类型和显式的 `needs`、`fails` 子句。
 - 初始化结构体时，选择 **Fill required fields** 补齐必填字段，按 Tab 逐个填写。
 - 在 `let` 变量旁查看推断类型。
 - 在文件顶层输入 `main`，按 Tab 生成入口函数。在函数内输入 `sout` 打印一行，或用 `soutn` 打印后不换行。

@@ -25,6 +25,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val lineSeparators = mutableMapOf<Int, Int>()
     val effectBraces = mutableSetOf<Int>()
     val patternTests = mutableSetOf<Int>()
+    val callOpens = mutableSetOf<Int>()
     val declarationHeads = mutableSetOf<Int>()
     val declarationColons = mutableSetOf<Int>()
     val signatures = mutableSetOf<Int>()
@@ -36,6 +37,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         lexer.start(source)
         val strings = ArrayDeque<Int>()
         var canEndValue = false
+        var canCall = false
         while (true) {
             val kind = lexer.tokenType ?: break
             ProgressManager.checkCanceled()
@@ -47,6 +49,14 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             } else if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
                 starts.add(lexer.tokenStart)
                 val text = lexer.tokenText
+                if (kind == BloodTokenTypes.LPAREN && canCall && words.size !in lineSeparators) {
+                    callOpens.add(words.size)
+                }
+                canCall = when (kind) {
+                    BloodTokenTypes.FUNCTION_CALL, BloodTokenTypes.IDENTIFIER,
+                    BloodTokenTypes.TYPE_NAME, BloodTokenTypes.CONSTANT -> true
+                    else -> false
+                }
                 if (kind == BloodTokenTypes.KEYWORD) {
                     if (text == "is") patternTests.add(words.size)
                     if (text in declarationKeywords) declarationHeads.add(words.size)
@@ -99,6 +109,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     fun word(i: Int) = words.getOrNull(i).orEmpty()
 
     fun wordAt(offset: Int) = starts.binarySearch(offset).let { if (it < 0) -it - 1 else it }
+    fun offsetOf(i: Int) = starts[i]
     fun startsAt(i: Int, offset: Int) = starts.getOrNull(i) == offset
     fun startsLine(i: Int, offset: Int) = (lineSeparators[i] ?: Int.MAX_VALUE) < offset
 
@@ -194,13 +205,14 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val generic = word(nameIndex + 1) == "<"
         val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
         if (word(open) != "(") return null
-        val args = bindings(open + 1)
+        val args = bindings(open + 1, parameters = true)
         var j = forEachTopLevel(open + 1) {}
         if (word(j) != ")") return null
-        val type = if (word(j + 1) == "->") typeAt(j + 2) else ""
+        val type = if (word(j + 1) == "->") declaredType(j + 2) else ""
         val name = word(nameIndex)
         val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
         var fallible = false
+        val effects = mutableListOf<String>()
         var inContract = false
         val receiver = owner?.name ?: if (method) word(i + 1) else null
         while (j < words.size && word(j) !in listOf("fn", ";", "}", "namespace")) {
@@ -209,30 +221,54 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             if (word(j) in effectClauses) {
                 val clause = !inContract && word(j - 1) !in listOf(".", "->", "view", "<", ",", "from")
                 if (clause && word(j) == "fails") fallible = true
+                if (clause && word(j) == "fails" && word(j + 1) == "E") effects.add("fails E")
                 if (clause && word(j + 1) == "{") effectBraces.add(j + 1) else effectBraces.remove(j + 1)
             }
             if (word(j) == "{") {
-                if (j in effectBraces || word(j - 1) == "requires" || word(j - 1) == "ensures") {
+                val origins = !inContract && word(j - 1) == "from" && word(j - 2) !in listOf(".", "->", "view")
+                if (j in effectBraces || origins || word(j - 1) == "requires" || word(j - 1) == "ensures") {
+                    val brace = j
                     j = forEachTopLevel(j + 1) {}
+                    if (brace in effectBraces && word(j) == "}") {
+                        effects.add(effectRow(brace, j))
+                    }
                 } else {
                     break
                 }
             }
             signatures.add(++j)
         }
-        val function = BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args, fallible = fallible)
+        val function = BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args,
+            fallible = fallible, effects = effects.joinToString(" "))
         if (word(j) == "{") functionBodies[j] = function
         // The body has a known signature, but call sites still need generic substitution.
         return if (generic) null else function
     }
 
-    private fun bindings(from: Int): List<BloodSymbol> = buildList {
+    private fun effectRow(open: Int, close: Int) = buildString {
+        append(word(open - 1)).append(" { ")
+        for (i in open + 1 until close) {
+            if (i > open + 1 && i in lineSeparators && word(i - 1) != "," && word(i) !in listOf(",", ".")) {
+                append(", ")
+            }
+            append(word(i))
+            if (word(i) == ",") append(' ')
+        }
+        if (last() != ' ') append(' ')
+        append('}')
+    }
+
+    private fun declaredType(from: Int): String =
+        if (word(from) == "view") "view " + typeAt(from) else typeAt(from)
+
+    private fun bindings(from: Int, parameters: Boolean = false): List<BloodSymbol> = buildList {
         forEachTopLevel(from) { i ->
             if (word(i + 1) == ":") {
                 declarationColons.add(i + 1)
                 val modifier = word(i - 1)
                 val mode = if (modifier == "move" || modifier == "mut") modifier else ""
-                add(BloodSymbol(word(i), typeAt(i + 2), isPrivate = modifier == "priv", mode = mode))
+                val type = if (parameters) declaredType(i + 2) else typeAt(i + 2)
+                add(BloodSymbol(word(i), type, isPrivate = modifier == "priv", mode = mode))
             } else if (word(i) == "=" && isNotEmpty()) {
                 this[lastIndex] = last().copy(hasDefault = true)
             }
@@ -259,21 +295,36 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return words.size
     }
 
-    fun enclosingDelimiter(end: Int): Int {
+    inline fun forEachArgumentToken(open: Int, visit: (Int) -> Unit): Int {
+        var typeEnd = -1
+        return forEachTopLevel(open + 1) { i ->
+            if (i >= typeEnd) {
+                typeEnd = expressionTypeEnd(i)
+                visit(i)
+            }
+        }
+    }
+
+    fun enclosingDelimiter(end: Int, withinStatement: Boolean = false): Int {
         var depth = 0
         var open = end - 1
         while (open >= 0) {
+            if (withinStatement && depth == 0) {
+                when (word(open)) {
+                    ";", "let", "fn", "namespace" -> break
+                }
+            }
             depth -= nestingChange(open)
             if (depth < 0) break
             open--
         }
-        return open
+        return if (depth < 0) open else -1
     }
 
     fun returnType(open: Int): String? {
         var body = open
         while (body >= 0) {
-            functionBodies[body]?.let { return it.type }
+            functionBodies[body]?.let { return it.type.removePrefix("view ") }
             if (word(body) == "{") {
                 // A closure owns its returns, even when the outer function has a known type.
                 if (word(body + 1) == "(") {
@@ -312,6 +363,15 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
 
     fun typeAt(from: Int): String {
         val first = if (word(from) == "view") from + 1 else from
+        if (word(first) == "[" || word(first) == "(") {
+            var depth = 0
+            for (i in first until words.size) {
+                if (word(i) == "{" || word(i) == "}") return ""
+                depth += nestingChange(i)
+                if (depth == 0) return typeText(first, i + 1)
+            }
+            return ""
+        }
         val initial = word(first).firstOrNull() ?: return ""
         if (!initial.isLetter() && initial != '_') return ""
         var i = first + 1
@@ -326,7 +386,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     fun typeText(from: Int, end: Int) =
         words.subList(from, end).joinToString("") {
             when (it) {
-                ",", "view" -> "$it "
+                ",", ";", "view", "mut", "move" -> "$it "
                 else -> it
             }
         }

@@ -52,7 +52,7 @@ internal class BloodCompletions(
     private val scope = BloodScope(file, siblingDeclarations, caret, startsLine)
 
     private fun word(i: Int) = file.word(i)
-    private fun BloodSymbol.suggestion() = Suggestion(name, type, args)
+    private fun BloodSymbol.suggestion() = Suggestion(name, type, args?.joinToString())
     private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
     fun suggestions(allowFill: Boolean, effectsOnly: Boolean = false): List<Suggestion> {
@@ -105,7 +105,7 @@ internal class BloodCompletions(
 
     private fun dotChoices(open: Int, clause: String?): List<Suggestion> {
         fun variants(type: String) = scope.namespace.variants(type).map {
-            Suggestion(it.name, it.type, it.args, snippet = Snippet.Variant)
+            Suggestion(it.name, it.type, it.args?.joinToString(), snippet = Snippet.Variant)
         }
         val before = caret - 2
         val expected = when {
@@ -130,7 +130,7 @@ internal class BloodCompletions(
         val dot = caret - 1
         if (dot != open + 1 && dot !in file.lineSeparators && word(dot - 1) != ";") return null
         val end = if (word(next) == "(") file.forEachTopLevel(next + 1) {} + 1 else next
-        return function.type.takeIf { word(end) == "}" || word(end) == "" }
+        return function.type.removePrefix("view ").takeIf { word(end) == "}" || word(end) == "" }
     }
 
     // A header can include type parameters, a qualified layer name or a default service provider.

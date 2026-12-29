@@ -4,12 +4,14 @@ package io.github.uniquejava.bloodwing.lang.analysis
 internal data class BloodSymbol(
     val name: String,
     val type: String = "",
-    val args: String? = null,
+    val args: List<String>? = null,
     val hasDefault: Boolean = false,
     val isPrivate: Boolean = false,
     val mode: String = "",
     val arity: IntRange? = null,
     val fallible: Boolean = false,
+    val effects: String = "",
+    val owner: String? = null,
 )
 
 /** File facts retain source identity even when a namespace is reopened later. */
@@ -25,16 +27,18 @@ internal data class BloodDeclaration(
     val parameters: List<BloodSymbol> = emptyList(),
     val fields: List<BloodSymbol> = emptyList(),
     val fallible: Boolean = false,
+    val effects: String = "",
 ) {
     enum class Kind { STRUCT, ENUM, TYPE, CONSTANT, SERVICE, BUNDLE, FUNCTION, ASSOCIATED, OPERATION, IMPLEMENTATION }
 
     fun call(skipReceiver: Boolean = false): BloodSymbol {
         val args = if (skipReceiver) parameters.drop(1) else parameters
-        val signature = args.joinToString {
+        val signature = args.map {
             val prefix = if (it.mode.isEmpty()) "" else "${it.mode} "
             "$prefix${it.name}: ${it.type}"
         }
         val required = args.count { !it.hasDefault }
-        return BloodSymbol(name, type, signature, arity = required..args.size, fallible = fallible)
+        return BloodSymbol(name, type, signature, arity = required..args.size, fallible = fallible,
+            effects = effects, owner = if (skipReceiver) null else owner)
     }
 }

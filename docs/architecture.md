@@ -6,7 +6,7 @@ Type `cart[0].` in the [shop tests](../test-project/src/shop_tests.blood). Even 
 
 ## From a dot to a list of members
 
-The arrows show how information reaches the editor. Completion and type hints reuse the file analysis. Each request gets its own scope.
+The arrows show how information reaches the editor. Completion, type hints and parameter info reuse the file analysis. Each request gets its own scope.
 
 ```mermaid
 flowchart LR
@@ -19,6 +19,7 @@ flowchart LR
     Std["Built-in signatures"] --> S
     S --> C["Completion"]
     S --> H["Type hints"]
+    S --> PInfo["Parameter info"]
 ```
 
 1. **Read the current text.** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) records [namespace sections](../GLOSSARY.md#namespace-section), declarations, owners, parameters and fields. It reuses a snapshot while the document stamp and source identity match. The snapshot holds no caret or local scope from the previous request.
@@ -26,7 +27,9 @@ flowchart LR
 3. **Resolve the receiver.** [BloodScope](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodScope.kt) finds the local binding for `cart`. Indexing a `Vec<Line>` yields a `Line`. [BloodNamespace](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodNamespace.kt) looks up the fields and methods in `shop`. The [same source file](../test-project/src/shop.blood) also declares `shop.invoice.Line`. Its `amount` field belongs to that namespace. An ambiguous declaration stops inference that depends on it.
 4. **Present the result.** The [completion contributor](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodCompletionContributor.kt) handles priority, parentheses and template insertion. The [type hints provider](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsProvider.kt) visits bindings and shows `Line` for `first` and `str` for `label`. Turning hints off leaves completion available.
 
-Both editor entry points pass a `siblingDeclarations` lookup bound to the current file. Resolution asks for declarations by namespace. The index adapter handles IntelliJ index availability. If the project is indexing, the source scope is unknown or the index becomes unavailable during a query, current-file declarations and built-in signatures remain available.
+In `Line.new("mug", 2)`, [call analysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodCalls.kt) finds the call and argument at the caret. `BloodScope` resolves `Line.new` using the same scope and members as completion. The [parameter info handler](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodParameterInfoHandler.kt) supplies the signature and highlight range to IDEA. When the caret enters a nested call, the popup stays anchored to the outer call and shows the inner signature.
+
+All three editor entry points pass a `siblingDeclarations` lookup bound to the current file. Resolution asks for declarations by namespace. The index adapter handles IntelliJ index availability. If the project is indexing, the source scope is unknown or the index becomes unavailable during a query, current-file declarations and built-in signatures remain available.
 
 ## Package map
 
@@ -39,7 +42,7 @@ The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is 
 | Shadowing, members, call chains and local type inference | [lang.resolve](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve) |
 | Collection methods, type argument substitution and common standard library paths | [lang.std](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/std) |
 | Manifest rules, source selection and cross-file lookup | [project](../src/main/kotlin/io/github/uniquejava/bloodwing/project) and [index](../src/main/kotlin/io/github/uniquejava/bloodwing/index) |
-| Completion UI, templates and inline type hints | [ide.completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion) and [ide.hints](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints) |
+| Completion UI, templates, inline type hints and parameter info | [ide.completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion) and [ide.hints](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints) |
 | Colors, new files, folding, formatting and typing | [ide.highlighting](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/highlighting), [ide.actions](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/actions) and [editor](../src/main/kotlin/io/github/uniquejava/bloodwing/editor) |
 | Finding the executable and starting an optional language server | [toolchain](../src/main/kotlin/io/github/uniquejava/bloodwing/toolchain) and [lsp](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp) |
 
@@ -85,4 +88,4 @@ The descriptor `META-INF/rust-core.xml` in `modules/intellij.rustrover.core.jar`
 
 ### Possible next steps
 
-Parameter information could use the signatures already available. Run and test markers could reuse executable discovery and package selection while enforcing project trust before execution. If structure view or refactoring requires named PSI elements, evaluate moving from a [file-based index](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html) to [stub indexes](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html). These are future options.
+Run and test markers could reuse executable discovery and package selection while enforcing project trust before execution. If structure view or refactoring requires named PSI elements, evaluate moving from a [file-based index](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html) to [stub indexes](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html). These are future options.

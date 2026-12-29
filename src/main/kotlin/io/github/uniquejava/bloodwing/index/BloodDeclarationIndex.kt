@@ -27,7 +27,7 @@ import java.io.DataOutput
 /** The index owns file identity. A move or manifest edit must never require re-lexing siblings. */
 internal class BloodDeclarationIndex : FileBasedIndexExtension<String, List<BloodDeclaration>>() {
     override fun getName() = NAME
-    override fun getVersion() = 6
+    override fun getVersion() = 7
     override fun dependsOnFileContent() = true
     override fun getInputFilter() = DefaultFileTypeSpecificInputFilter(BloodFileType.INSTANCE)
     override fun getKeyDescriptor() = EnumeratorStringDescriptor.INSTANCE
@@ -52,6 +52,7 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
             out.writeBoolean(d.fallible)
             IOUtil.writeUTF(out, d.owner.orEmpty())
             IOUtil.writeUTF(out, d.type)
+            IOUtil.writeUTF(out, d.effects)
             DataInputOutputUtil.writeSeq(out, if (d.kind == Kind.STRUCT) d.fields else d.parameters) {
                 IOUtil.writeUTF(out, it.name)
                 IOUtil.writeUTF(out, it.type)
@@ -71,11 +72,12 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
         val fallible = input.readBoolean()
         val owner = IOUtil.readUTF(input).ifEmpty { null }
         val type = IOUtil.readUTF(input)
+        val effects = IOUtil.readUTF(input)
         val symbols = DataInputOutputUtil.readSeq(input) {
             BloodSymbol(IOUtil.readUTF(input), IOUtil.readUTF(input),
                 hasDefault = input.readBoolean(), isPrivate = input.readBoolean(), mode = IOUtil.readUTF(input))
         }
-        BloodDeclaration("", offset, namespace, kind, name, isPrivate, owner, type, fallible = fallible,
+        BloodDeclaration("", offset, namespace, kind, name, isPrivate, owner, type, fallible = fallible, effects = effects,
             parameters = if (kind == Kind.STRUCT) emptyList() else symbols,
             fields = if (kind == Kind.STRUCT) symbols else emptyList())
     }

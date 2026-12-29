@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- See the current parameter highlighted as you type or move through nested calls. **View → Parameter Info** also works with automatic popups off. Full signatures include declared return types, `needs` and `fails`.
 - Type a leading dot in a return value, typed local initializer or `is` pattern to complete `Option` variants (`Some`, `None`) or `Result` variants (`Ok`, `Err`).
 - Complete types, fields, functions, methods and services across source files in the same Blood package and namespace. Local type hints and chained calls follow unsaved edits and explicit return types, including after `?`.
 - Complete service operations such as `Prices.cents` with the declared signature. Layer implementations no longer appear as free functions.

@@ -65,7 +65,9 @@ internal class BloodScope(
                     if (word(colon) == ":") initializerType = file.typeAt(colon + 1)
                 }
                 "{" -> {
-                    val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
+                    val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf(), { it.name }) {
+                        if (it.type.startsWith("view ")) it.copy(type = it.type.removePrefix("view ")) else it
+                    }
                     // for element in [mut] collection {
                     val loop = i - if (word(i - 2) == "mut") 5 else 4
                     if (word(loop) == "for" && word(loop + 2) == "in") {
@@ -130,6 +132,12 @@ internal class BloodScope(
         return inferredType(start, end)
     }
 
+    fun callable(open: Int): BloodSymbol? {
+        val name = word(open - 1)
+        if (word(open - 2) == ".") return members(open - 3, null).singleOrNull { it.name == name && it.args != null }
+        return if (binding(name) == null) namespace.globals[name] else null
+    }
+
     fun members(end: Int, clause: String?): List<BloodSymbol> {
         val chain = memberChain(end) ?: return emptyList()
         val root = chain.removeFirst()
@@ -177,17 +185,14 @@ internal class BloodScope(
             if (fallible && !propagated) return null
             if (!fallible && propagated) return BloodMembers.successType(type)
         }
-        return type.substringBefore(" fails ")
+        return type.substringBefore(" fails ").removePrefix("view ")
     }
 
     private fun argumentCount(open: Int): Int {
         var count = 0
         var labels = false
         var start = open + 1
-        var typeEnd = -1
-        file.forEachTopLevel(start) { i ->
-            if (i < typeEnd) return@forEachTopLevel
-            typeEnd = file.expressionTypeEnd(i)
+        file.forEachArgumentToken(open) { i ->
             if (word(i) == ",") {
                 if (i == start) return -1
                 start = i + 1

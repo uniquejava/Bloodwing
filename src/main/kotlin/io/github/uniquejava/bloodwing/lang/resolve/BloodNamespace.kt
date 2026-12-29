@@ -45,7 +45,7 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
         if (ambiguous(path)) return emptyList()
         val values = fields[path] ?: BloodMembers.instanceMethods(path, type)
         val methods = members[path].orEmpty().filter {
-            it.kind == Kind.ASSOCIATED && it.parameters.firstOrNull()?.type?.substringBefore('<') == path
+            it.kind == Kind.ASSOCIATED && it.parameters.firstOrNull()?.type?.removePrefix("view ")?.substringBefore('<') == path
         }
         return values + methods.map { it.call(skipReceiver = true) }
     }

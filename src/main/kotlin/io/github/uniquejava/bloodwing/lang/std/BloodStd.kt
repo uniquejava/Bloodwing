@@ -5,7 +5,8 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
 /** Common public paths from Blood 0.0.26 (blood map --sig std and blood show for service operations). */
 internal object BloodStd {
     private const val IO = "fails { std.sys.IoError }"
-    private fun call(name: String, args: String, type: String = "") = BloodSymbol(name, type, args)
+    private fun call(name: String, args: String, type: String = "") =
+        BloodSymbol(name, type, if (args.isEmpty()) emptyList() else args.split(", "))
 
     val services = listOf(
         "std.sys.Stdio", "std.sys.Fs", "std.sys.Env", "std.sys.Clock", "std.sys.Process", "std.sys.Random",

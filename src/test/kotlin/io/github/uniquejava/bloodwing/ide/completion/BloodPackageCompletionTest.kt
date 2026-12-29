@@ -21,7 +21,7 @@ import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
 import com.intellij.testFramework.utils.inlays.declarative.DeclarativeInlayHintsProviderTestCase
 import io.github.uniquejava.bloodwing.ide.hints.BloodTypeHintsProvider
 
-private fun withoutServers(disposable: Disposable) {
+internal fun withoutServers(disposable: Disposable) {
     val servers = ExtensionPointName<Any>("com.intellij.platform.lsp.serverSupportProvider")
     if (servers.extensionsIfPointIsRegistered.isNotEmpty()) {
         ExtensionTestUtil.maskExtensions(servers, emptyList(), disposable)

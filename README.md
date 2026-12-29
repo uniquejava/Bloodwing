@@ -21,6 +21,7 @@
 These features work without the Blood toolchain.
 
 - Complete names and members across files in the same package and namespace. Try `cart[0].` in the [shop example](test-project/src/shop_tests.blood).
+- Type `(` or accept a call completion to see **Parameter Info**. In `Line.new("tea", 2)`, the highlight moves from `move sku: str` to `qty: u64` after the comma. Use **View → Parameter Info** to reopen it. Enable **Show full method signatures** in the IDE's code completion settings to include the name, return type, `needs` and `fails`.
 - Choose **Fill required fields** inside a struct initializer and press Tab to move between values.
 - See inferred types next to `let` bindings.
 - Type `main` at file scope and press Tab to create an entry point. Inside a function, try `sout` to print a line or `soutn` to skip the newline.

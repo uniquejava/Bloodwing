@@ -6,7 +6,7 @@
 
 ## 从点号到候选
 
-下图的箭头表示信息流。补全和类型提示共享文件分析结果，各自按使用位置查询作用域。
+下图的箭头表示信息流。补全、类型提示和参数信息共享文件分析结果，各自按使用位置查询作用域。
 
 ```mermaid
 flowchart LR
@@ -19,6 +19,7 @@ flowchart LR
     Std["内置签名"] --> S
     S --> C["补全"]
     S --> H["类型提示"]
+    S --> PInfo["参数信息"]
 ```
 
 1. **读当前文本。** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) 对编辑器里的文本做词法分析，记录[命名空间区间](../GLOSSARY.md#namespace-section)、声明、所属类型或服务，以及参数和字段。缓存同时检查文档修改标记与来源。它不保存上次补全时的光标和局部变量。
@@ -26,7 +27,9 @@ flowchart LR
 3. **确定接收者。** [BloodScope](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodScope.kt) 沿着当前作用域识别出 `cart` 的类型是 `Vec<Line>`，下标访问得到 `Line`。[BloodNamespace](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve/BloodNamespace.kt) 在 `shop` 中解析字段和方法。[订单行定义文件](../test-project/src/shop.blood) 还声明了 `shop.invoice.Line`，其中的 `amount` 属于另一个命名空间。遇到无法唯一确定的声明，插件会放弃依赖该声明的推断。
 4. **呈现结果。** [补全入口](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodCompletionContributor.kt) 负责排序、括号和模板插入。[类型提示](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodTypeHintsProvider.kt) 扫描各个绑定，给 `first` 标出 `Line`，给 `label` 标出 `str`。关闭类型提示不影响补全。
 
-两个入口都将当前文件的 `siblingDeclarations` 查询函数传给解析逻辑。解析代码知道自己需要哪个命名空间的声明，索引代码单独处理 IntelliJ 的可用状态。索引构建中、文件不属于可查询的包，或索引在查询期间变得不可用时，当前文件和内置签名仍然可用。
+在 `Line.new("mug", 2)` 中，[调用分析](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodCalls.kt) 找到光标所在的调用和实参位置。`BloodScope` 用补全时的作用域和成员列表解析 `Line.new`。[参数信息入口](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodParameterInfoHandler.kt) 把签名和高亮范围交给 IDEA。进入嵌套调用时，弹窗保留外层调用的位置，改为显示内层签名。
+
+三个入口都将当前文件的 `siblingDeclarations` 查询函数传给解析逻辑。解析代码知道自己需要哪个命名空间的声明，索引代码单独处理 IntelliJ 的可用状态。索引构建中、文件不属于可查询的包，或索引在查询期间变得不可用时，当前文件和内置签名仍然可用。
 
 ## 按职责找代码
 
@@ -39,7 +42,7 @@ flowchart LR
 | 遮蔽、成员、调用链、局部类型推断 | [lang.resolve](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/resolve) |
 | 内置集合方法、泛型替换及常用标准库路径 | [lang.std](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/std) |
 | 包和工作区清单、源码筛选和跨文件声明 | [project](../src/main/kotlin/io/github/uniquejava/bloodwing/project) 与 [index](../src/main/kotlin/io/github/uniquejava/bloodwing/index) |
-| 补全展示、输入模板和行内提示 | [ide.completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion) 与 [ide.hints](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints) |
+| 补全展示、输入模板、行内提示和参数信息 | [ide.completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion) 与 [ide.hints](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints) |
 | 语法配色、新建文件、折叠、格式化和键入行为 | [ide.highlighting](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/highlighting)、[ide.actions](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/actions) 与 [editor](../src/main/kotlin/io/github/uniquejava/bloodwing/editor) |
 | 查找可执行文件、启动可选语言服务器 | [toolchain](../src/main/kotlin/io/github/uniquejava/bloodwing/toolchain) 与 [lsp](../src/main/kotlin/io/github/uniquejava/bloodwing/lsp) |
 
@@ -85,4 +88,4 @@ Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际�
 
 ### 后续演进
 
-参数信息可先复用已有函数签名。运行与测试标记可以复用工具链发现和包归属，但执行命令仍需检查项目信任状态。等结构视图或重构确实需要稳定的具名 PSI 时，再评估从[文件索引](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html)迁移到 [Stub 索引](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html)。这些方向尚未实施。
+运行与测试标记可以复用工具链发现和包归属，但执行命令仍需检查项目信任状态。等结构视图或重构确实需要稳定的具名 PSI 时，再评估从[文件索引](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html)迁移到 [Stub 索引](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html)。这些方向尚未实施。

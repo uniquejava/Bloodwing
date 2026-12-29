@@ -113,7 +113,11 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                         context.document.insertString(open, "()")
                     }
                     val empty = context.document.charsSequence.getOrNull(open + 1) == ')'
-                    context.editor.caretModel.moveToOffset(open + if (item.args.isEmpty() && empty) 2 else 1)
+                    val enterArguments = item.args.isNotEmpty() || !empty
+                    context.editor.caretModel.moveToOffset(open + if (enterArguments) 1 else 2)
+                    if (enterArguments) {
+                        AutoPopupController.getInstance(context.project).autoPopupParameterInfo(context.editor, null)
+                    }
                 }
             }
             matches.addElement(element)

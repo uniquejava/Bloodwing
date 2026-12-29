@@ -42,6 +42,9 @@ test "complete a cart across files" {
     // While sku has no value, tea has no hint. Type "tea" and press Tab to see Line.
     let tea = Line { sku: "tea" }
     // Delete .new and retype the dot. Accept new and keep the arguments and ?.
+    // Parameter Info highlights move sku: str. Move past the comma to highlight qty: u64.
+    // Delete ("mug", 2), type ( to reopen the popup, then undo. Try View → Parameter Info too.
+    // With full signatures on, expect Line.new(move sku: str, qty: u64) -> Line fails { TooMany }.
     let mug = Line.new("mug", 2)?
     // Replace Line inside Vec with Li and accept Line. Retype the dot after [0].
     // Expect sku, qty, status and total(). Neither new nor invoice's amount belongs here.
