@@ -15,7 +15,8 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private val globals = linkedMapOf<String, Suggestion>()
     private val types = linkedMapOf<String, Suggestion>()
     private val declarationColons = mutableSetOf<Int>()
-    private val fields = mutableMapOf<String, List<Suggestion>>()
+    private data class StructFields(val entries: List<Suggestion>, val defaults: Set<String>)
+    private val fields = mutableMapOf<String, StructFields>()
     private val methods = mutableMapOf<String, MutableList<Suggestion>>()
     private val associated = mutableMapOf<String, MutableList<Suggestion>>()
     private val parameters = mutableMapOf<Int, List<Suggestion>>()
@@ -70,7 +71,10 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                     val initial = name.firstOrNull() ?: continue
                     if (name in BloodWords.RESERVED || (!initial.isLetter() && initial != '_')) continue
                     types[name] = Suggestion(name, word(i))
-                    if (word(i) == "struct" && word(i + 2) == "{") fields[name] = declarations(i + 3)
+                    if (word(i) == "struct" && word(i + 2) == "{") {
+                        val defaults = mutableSetOf<String>()
+                        fields[name] = StructFields(declarations(i + 3, defaults), defaults)
+                    }
                 }
                 "fn" -> readFunction(i)
             }
@@ -180,16 +184,17 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     }
 
     /** Visit only direct children, including in incomplete lists and nested field defaults. */
-    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit) {
+    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit): Int {
         var depth = 0
         for (i in from until words.size) {
             val change = nestingChange(i)
             if (depth == 0) {
-                if (change < 0 || word(i) == "fn" || word(i) == ";") return
+                if (change < 0 || word(i) == ";" || (word(i) == "fn" && word(i + 1) != "(")) return i
                 visit(i)
             }
             depth += change
         }
+        return words.size
     }
 
     private fun enclosingDelimiter(end: Int = caret): Int {
@@ -217,7 +222,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         val used = mutableSetOf<String>()
         var update = false
         var typeEnd = -1
-        forEachTopLevel(open + 1) { i ->
+        val close = forEachTopLevel(open + 1) { i ->
             if (i < typeEnd) return@forEachTopLevel
             // In Result<T, E>.Ok(...) the comma belongs to the type arguments.
             if (word(i) == "<") {
@@ -228,15 +233,19 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 }
             }
             val startsField = i == open + 1 || word(i - 1) == "," || i in lineSeparators
-            if (word(i) == "..") update = true
+            if (startsField && word(i) == "..") update = true
             if (startsField && i != editedWord) used.add(word(i))
         }
-        val remaining = declared.filterNot { it.name in used }.map { it.copy(initializerField = true) }
+        val after = word(close + 1)
+        if (word(close) == "}" && (after == "=>" || (after == "if" && close + 1 !in lineSeparators))) {
+            return null // Struct pattern in a match arm.
+        }
+        val remaining = declared.entries.filterNot { it.name in used }.map { it.copy(initializerField = true) }
         // Don't let Tab replace an existing identifier or leave its value behind.
         if (!allowFill || update || word(caret) == ":" || (caret == editedWord && word(caret) !in listOf(",", "}"))) {
             return remaining
         }
-        val required = remaining.filterNot { it.hasDefault }.map { it.name }
+        val required = remaining.map { it.name }.filterNot { it in declared.defaults }
         if (required.isEmpty()) return remaining
         return remaining + Suggestion("Fill required fields", fillFields = required)
     }
@@ -278,7 +287,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun instanceMembers(type: String): List<Suggestion> {
         if (!isLocalOrStandard(type)) return emptyList()
         val owner = base(type)
-        val values = fields[owner] ?: BloodMembers.instanceMethods(owner, type)
+        val values = fields[owner]?.entries ?: BloodMembers.instanceMethods(owner, type)
         return values + methods[owner].orEmpty()
     }
 
@@ -375,29 +384,25 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
 
     private fun endsDeclaration(token: String) = token == "{" || token == "fn" || token == ";"
 
-    private fun declarations(from: Int): List<Suggestion> = buildList {
+    private fun declarations(from: Int, defaults: MutableSet<String>? = null): List<Suggestion> = buildList {
         forEachTopLevel(from) { i ->
             if (word(i + 1) == ":") {
                 declarationColons.add(i + 1)
-                val end = typeEnd(i + 2)
-                add(Suggestion(word(i), typeAt(i + 2, end), hasDefault = word(end) == "="))
+                add(Suggestion(word(i), typeAt(i + 2)))
+            } else if (word(i) == "=" && isNotEmpty()) {
+                // Only a direct child marks a default, even for types like [u64; 2].
+                defaults?.add(last().name)
             }
         }
     }
 
-    private fun typeEnd(from: Int): Int {
+    private fun typeAt(from: Int): String {
         val first = if (word(from) == "view") from + 1 else from
-        if (first >= words.size) return words.size
+        if (first >= words.size) return ""
         var i = first + 1
         while (word(i) == "." && i + 1 < words.size) i += 2
         if (word(i) == "<") i = typeArgumentsEnd(i)
-        return i
-    }
-
-    private fun typeAt(from: Int, end: Int = typeEnd(from)): String {
-        val first = if (word(from) == "view") from + 1 else from
-        if (first >= end) return ""
-        return words.subList(first, end).joinToString("") {
+        return words.subList(first, i).joinToString("") {
             when (it) {
                 ",", "view" -> "$it "
                 else -> it

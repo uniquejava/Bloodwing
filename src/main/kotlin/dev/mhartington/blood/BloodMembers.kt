@@ -6,7 +6,6 @@ internal data class Suggestion(
     val type: String = "",
     val args: String? = null,
     val initializerField: Boolean = false,
-    val hasDefault: Boolean = false,
     val fillFields: List<String> = emptyList(),
 )
 

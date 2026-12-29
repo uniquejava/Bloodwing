@@ -129,6 +129,16 @@ class BloodCompletionTest : BasePlatformTestCase() {
         myFixture.checkResult(code.replace("<caret>", "name: name,\n  score: 9<caret>"))
     }
 
+    fun testFillSkipsArrayDefaultsAndPatterns() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val header = "struct Row { id: u64, counts: [u64; 2] = [1, 2] }\nfn f(row: Row) { "
+        val code = header + "Row { <caret> } }"
+        complete(code, fill, code.replace("<caret>", "id: <caret>"))
+        myFixture.type("5\t")
+        assertFalse(fill in names(header + "match row { Row { <caret> } => 0 } }"))
+        assertFalse(fill in names(header + "match row { Row { <caret> } if true => 0 } }"))
+    }
+
     fun testFillOnlyInEmptyFieldPositions() {
         for (body in listOf("name, score: 7, <caret>", "name: <caret>", "<caret>, ..base", "..base, <caret>",
             "name: pick(<caret>)", "name: \"<caret>\"", "// <caret>\n")) {
