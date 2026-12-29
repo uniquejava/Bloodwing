@@ -7,12 +7,13 @@ private val unresolved = Regex("""\b[TKVE_]\b""")
 private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
 private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
 private val effectClauses = setOf("needs", "fails")
-private val entryPoints = listOf(Suggestion("main", snippet = Snippet.MAIN), Suggestion("hw", snippet = Snippet.HELLO_WORLD))
+private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
+private val entryPoints = listOf(Suggestion("main", snippet = Snippet.Main), Suggestion("hw", snippet = Snippet.HelloWorld))
 private val outputs = listOf(
-    Suggestion("sout", snippet = Snippet.PRINT_LINE),
-    Suggestion("soutn", snippet = Snippet.PRINT),
-    Suggestion("serr", snippet = Snippet.PRINT_ERROR),
-    Suggestion("p", snippet = Snippet.PRINT_LINE),
+    Suggestion("sout", snippet = Output.LINE),
+    Suggestion("soutn", snippet = Output.TEXT),
+    Suggestion("serr", snippet = Output.ERROR),
+    Suggestion("p", snippet = Output.LINE),
 )
 
 /** A per-request snapshot. Keep incomplete expressions local and never consult the index or disk. */
@@ -27,6 +28,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private val globals = linkedMapOf<String, Suggestion>()
     private val types = linkedMapOf<String, Suggestion>()
     private val effectBraces = mutableSetOf<Int>()
+    private val declarationHeads = mutableSetOf<Int>()
     private val serviceDeclarations = mutableSetOf<Int>()
     private var inSignature = false
     private val declarationColons = mutableSetOf<Int>()
@@ -56,6 +58,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 if (lexer.tokenStart == start) editedWord = words.size
                 val text = lexer.tokenText
                 if (kind == BloodTokenTypes.KEYWORD) {
+                    if (text in declarationKeywords) declarationHeads.add(words.size)
                     when (text) {
                         in effectClauses -> effectBraces.add(words.size + 1)
                         "service", "bundle" -> serviceDeclarations.add(words.size)
@@ -165,7 +168,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         val next = if (caret == editedWord && word(caret).firstOrNull()?.isLetter() == true) caret + 1 else caret
         val addBraces = inSignature && !hasEffectList(next)
         if (addBraces && previous in effectClauses) {
-            return effects(previous).map { it.copy(snippet = Snippet.EFFECT_VALUE) }
+            return effects(previous).map { it.copy(snippet = Snippet.EffectValue) }
         }
         if (effectsOnly) return emptyList()
         if (isVisibilityModifier(caret - 1)) {
@@ -184,7 +187,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             setOf("std", "pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
         val items = names + keywords.map { name ->
             val expand = addBraces && name in effectClauses
-            Suggestion(name, snippet = if (expand) Snippet.EFFECT_KEYWORD else null)
+            Suggestion(name, snippet = if (expand) Snippet.EffectKeyword else null)
         }
         val ordinary = items.distinctBy { it.name }.filter { it.name.isNotEmpty() }
         if (caret != editedWord) return ordinary
@@ -194,18 +197,31 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             if (!canStartEntry() || (entry.name == "hw" && entry.name in globals)) return ordinary
             return ordinary.filterNot { it.name == entry.name } + entry
         }
-        if (binding("std") != null) return ordinary
-        if (word(open) != "{" || word(open - 2) in listOf("struct", "enum", "service", "trait", "bundle")) return ordinary
+        if (word(open) != "{" || binding("std") != null) return ordinary
         if (previous !in listOf("{", ";", "=>") && lastLineSeparator != caret) return ordinary
         if (caret + 1 !in lineSeparators && word(caret + 1) !in listOf("", "}", ";", ",")) return ordinary
+        if (isDeclarationBody(open)) return ordinary
         return ordinary + outputs.filter { output ->
             output.name.startsWith(word(caret)) && names.none { it.name == output.name }
         }
     }
 
+    // A header can include type parameters, a qualified layer name or a default service provider.
+    private fun isDeclarationBody(open: Int): Boolean {
+        if (open in parameters) return false
+        for (i in open - 1 downTo 0) {
+            if (i in declarationHeads) return true
+            when (word(i)) {
+                "{", "}", ";", "fn", "test" -> break
+            }
+        }
+        return false
+    }
+
     private fun canStartEntry(): Boolean {
         if (inSignature || (caret != 0 && lastLineSeparator != caret && word(caret - 1) != ";")) return false
         if (caret != words.lastIndex && caret + 1 !in lineSeparators) return false
+        if (word(caret - 1) == "," || word(caret + 1) in listOf("{", ">")) return false
         // Check both sides, including unfinished declarations that readFunction cannot index yet.
         return words.indices.none { i ->
             word(i) == "fn" && (word(i + 1) == "main" || word(i + 1) == "r#main") &&
@@ -549,12 +565,15 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         }
         while (j < words.size && word(j) != "fn" && word(j) != ";" && word(j) != "}") {
             if (word(j) == "{") {
-                if (word(j - 1) !in effectClauses) {
+                if (word(j - 1) == "requires" || word(j - 1) == "ensures") {
+                    j = forEachTopLevel(j + 1) {}
+                } else if (word(j - 1) !in effectClauses) {
                     parameters[j] = args
                     return
+                } else {
+                    effectBraces.add(j)
+                    while (j < words.size && word(j) != "}") j++
                 }
-                effectBraces.add(j)
-                while (j < words.size && word(j) != "}") j++
             }
             if (j + 1 == caret) inSignature = true
             j++

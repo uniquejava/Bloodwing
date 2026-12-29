@@ -511,6 +511,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
             "// #", "const TEXT = \"#\"", "const TEXT = \"\${#}\"", "const TEXT = \"\${if true { # }}\"",
             "shop.#", "fn f(x: #) {}", "fn f() -> #", "pub fn #", "priv struct #", "namespace #",
             "const VALUE =\n#", "fn f()\n#", "fn f() needs { Shop }\n#", "#()", "#.name",
+            "pub type Alias = Pair<str,\n#\n>", "fn f() -> u64 ensures { value => value > 0 }\n#\n{ 1 }",
         )) {
             for (key in listOf("main", "hw")) {
                 val code = position.replace("#", "$key<caret>")
@@ -565,6 +566,18 @@ class BloodCompletionTest : BasePlatformTestCase() {
             val call = "fn $key() {}\nfn f() { $key<caret> }"
             complete(call, key, call.replace("<caret>", "()<caret>"))
         }
+    }
+
+    fun testPrintOnlyInsideExecutableBlocks() {
+        for (position in listOf(
+            "pub service Prices default Prices.Fixed { # }", "pub layer Prices.Fixed: Prices { # }",
+            "pub struct Box<T> { # }", "fn f() -> u64 ensures { value => # } { 1 }",
+        )) {
+            for (key in listOf("sout", "p")) assertNoTemplate(position.replace("#", "$key<caret>"), key)
+        }
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = "pub layer Prices.Fixed: Prices { fn show() { sout<caret> } }"
+        complete(code, "sout", code.replace("sout<caret>", "std.sys.Stdio.write_out(\"<caret>\\n\")?"))
     }
 
     fun testNamesAndConstructors() {
@@ -675,6 +688,10 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
                 type(key)
                 if (key == "sout") assertEquals(listOf("sout", "soutn"), lookup.items.take(2).map { it.lookupString })
                 assertEquals(key, lookup.currentItem?.lookupString)
+                val display = LookupElementPresentation()
+                lookup.currentItem!!.renderElement(display)
+                assertEquals("$key  " + statement.replace("<caret>", "…"), display.itemText)
+                assertEquals(if (key == "serr") "stderr" else "stdout", display.tailText?.trim())
                 type(accept)
                 myFixture.checkResult(code.replace("<caret>", statement))
                 type("items\t")
@@ -691,7 +708,7 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
             type("p")
             val display = LookupElementPresentation()
             lookup.currentItem!!.renderElement(display)
-            assertTrue(display.tailText.orEmpty().contains("std.sys.Stdio.write_out"))
+            assertEquals("p  std.sys.Stdio.write_out(\"…\\n\")?", display.itemText)
             type(accept)
             myFixture.checkResult(code.replace("<caret>", "std.sys.Stdio.write_out(\"<caret>\\n\")?"))
             type("hello\t")

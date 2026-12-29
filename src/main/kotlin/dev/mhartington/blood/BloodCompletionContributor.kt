@@ -35,31 +35,34 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
-            if (item.snippet == Snippet.MAIN || item.snippet == Snippet.HELLO_WORLD) {
-                val hello = item.snippet == Snippet.HELLO_WORLD
+            if (item.snippet == Snippet.Main || item.snippet == Snippet.HelloWorld) {
+                val hello = item.snippet == Snippet.HelloWorld
                 val preview = if (hello) "pub fn main() { … Hello World … }" else MAIN_SIGNATURE
                 element = element.withTailText("  $preview", true).withInsertHandler { context, _ ->
                     entryPoint(context, hello)
                 }
-            } else if (item.snippet?.output != null) {
-                val output = item.snippet.output
-                val print = element.withTailText("  $output", false).withInsertHandler { context, _ ->
-                    if (acceptsTemplate(context)) startTemplate(context) {
-                        addOutput(output, "")
-                        addEndVariable()
+            } else if (item.snippet is Output) {
+                val output = item.snippet
+                val preview = "${item.name}  ${output.beforeMessage}…${output.afterMessage}"
+                val stream = if (output == Output.ERROR) "stderr" else "stdout"
+                val print = element.withPresentableText(preview).withTailText("  $stream", true)
+                    .withInsertHandler { context, _ ->
+                        if (acceptsTemplate(context)) startTemplate(context) {
+                            addOutput(output, "")
+                            addEndVariable()
+                        }
                     }
-                }
-                val priority = if (item.snippet == Snippet.PRINT_LINE) 1.0 else 0.0
+                val priority = if (output == Output.LINE) 1.0 else 0.0
                 matches.addElement(PrioritizedLookupElement.withPriority(print, priority))
                 continue
-            } else if (item.snippet == Snippet.EFFECT_VALUE) {
+            } else if (item.snippet == Snippet.EffectValue) {
                 val wrapped = "{ " + item.name + " }"
                 element = element.withPresentableText(wrapped).withInsertHandler { context, _ ->
                     val from = context.startOffset
                     context.document.replaceString(from, context.tailOffset, wrapped)
                     context.editor.caretModel.moveToOffset(from + wrapped.length)
                 }
-            } else if (item.snippet == Snippet.EFFECT_KEYWORD) {
+            } else if (item.snippet == Snippet.EffectKeyword) {
                 element = element.withTailText(" { … }", true).withInsertHandler { context, _ ->
                     if (context.completionChar == ' ') context.setAddCompletionChar(false)
                     val end = context.tailOffset
@@ -111,17 +114,17 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         if (!acceptsTemplate(context)) return
         startTemplate(context) {
             addTextSegment("$MAIN_SIGNATURE {\n" + bloodIndent(context.project))
-            if (hello) addOutput(PRINT_LINE_TEMPLATE, "Hello World") else addEndVariable()
+            if (hello) addOutput(Output.LINE, "Hello World") else addEndVariable()
             addTextSegment("\n}")
             if (hello) addEndVariable()
         }
     }
 
-    private fun Template.addOutput(output: String, message: String) {
-        addTextSegment(output.substringBefore('…'))
+    private fun Template.addOutput(output: Output, message: String) {
+        addTextSegment(output.beforeMessage)
         addVariableSegment("message")
         addVariable("message", "", "\"$message\"", true)
-        addTextSegment(output.substringAfter('…'))
+        addTextSegment(output.afterMessage)
     }
 
     private fun fillFields(context: InsertionContext, fields: List<String>) = startTemplate(context) {

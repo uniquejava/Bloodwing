@@ -1,12 +1,16 @@
 package dev.mhartington.blood
 
-internal const val PRINT_LINE_TEMPLATE = "std.sys.Stdio.write_out(\"…\\n\")?"
+internal sealed interface Snippet {
+    data object EffectKeyword : Snippet
+    data object EffectValue : Snippet
+    data object Main : Snippet
+    data object HelloWorld : Snippet
+}
 
-internal enum class Snippet(val output: String? = null) {
-    EFFECT_KEYWORD, EFFECT_VALUE, MAIN, HELLO_WORLD,
-    PRINT_LINE(PRINT_LINE_TEMPLATE),
-    PRINT("std.sys.Stdio.write_out(\"…\")?"),
-    PRINT_ERROR("std.sys.Stdio.eprintln(\"…\")"),
+internal enum class Output(val beforeMessage: String, val afterMessage: String) : Snippet {
+    LINE("std.sys.Stdio.write_out(\"", "\\n\")?"),
+    TEXT("std.sys.Stdio.write_out(\"", "\")?"),
+    ERROR("std.sys.Stdio.eprintln(\"", "\")"),
 }
 
 /** Null args denotes a value, empty args a call with no explicit parameters. */

@@ -53,6 +53,7 @@ pub fn describe(l: Line) -> str {
 // Select the entire main declaration, including its body, before trying either shortcut.
 // Type main and press Enter for an indented body, or hw and Tab to select Hello World.
 // Press Tab to finish the message, then undo the edit to restore the shop's only entry point.
+// To try the README example, replace the first write_out call with sout, accept it and type Items: $count.
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let tea = Line { sku: "tea", qty: 2 }
     let mug = Line { sku: "mug", status: .Paid(7) }
@@ -146,7 +147,7 @@ test "fill required fields" {
 // Replace the whole needs clause with ne and accept needs. Choose std.sys.Stdio in the braces.
 // In the body, try std. then sys. then Stdio. to see write_out and its parameter.
 // Retype the three calls with soutn, sout (or p), and serr. Accept each with Enter or Tab.
-// Type the message inside the quotes and press Tab. Only sout inserts a literal \n.
+// Type the message inside the quotes and press Tab. Both sout and p insert a literal \n.
 priv fn print_sku(sku: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("SKU: ")?
     std.sys.Stdio.write_out("$sku\n")?
