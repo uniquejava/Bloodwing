@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Dot completion follows explicit return types through same-file function calls, fields and method calls such as `sample_line("tea").sku.trim().len()`.
 - Dot completion shows members of a known Vec element after indexing or assigning it to a local variable. It also follows fields such as `lines[0].sku`.
 - Basic completion filters suggestions to types in variable annotations, return types and common container type arguments. After a top-level `pub` or `priv`, it suggests declaration keywords.
 - Reformat Blood files or selections with the IDE's Reformat Code action. Local formatting adjusts indentation and spacing while preserving line breaks, comments and string contents.

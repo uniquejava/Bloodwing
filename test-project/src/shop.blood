@@ -87,3 +87,11 @@ test "completion after indexing a Vec" {
     // Retype the dot after first to see the same Line fields.
     assert first.qty == 2
 }
+
+priv fn sample_line(move sku: str) -> Line { Line { sku } }
+
+test "completion after a function call" {
+    // Delete everything from the first dot up to ==. Type a dot and choose sku,
+    // then repeat for trim and len. Each no-argument call leaves the caret after ().
+    assert sample_line(" tea ").sku.trim().len() == 3
+}

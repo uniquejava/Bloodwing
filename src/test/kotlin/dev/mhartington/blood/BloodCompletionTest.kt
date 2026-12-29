@@ -248,6 +248,28 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertFalse("new" in members)
     }
 
+    fun testNestedCallsAndMethodResults() {
+        val header = student + """
+            fn Student.new() -> Student {}
+            fn Student.label(s: Student, prefix: str) -> str {}
+            fn pick(i: u64) -> Student {}
+            fn f() {
+        """.trimIndent()
+        val call = "pick(index(ids[0], \")\") // )\n)"
+        assertEquals(setOf("name", "score", "label"), names(header + "$call.<caret> }"))
+        assertContainsElements(names(header + "\"\${Student.new().label(\"x\").<caret>}\" }"), "trim", "len")
+        val code = header + "$call.la<caret>(\"x\") }"
+        complete(code, "label", code.replace("la<caret>(", "label(<caret>"))
+    }
+
+    fun testUnresolvedCallsDoNotBorrowMembers() {
+        val header = student + "fn first() -> Student {}\nfn remote() -> other.Student {}\nfn noop() {}\nfn f(s: Student) { "
+        for (value in listOf("unknown()", "remote()", "noop()", "s.unknown()", "s.name()", "s.name.trim",
+            "first(", "first([0)", "first([0))", "first())", "other.first()", "let first = s\nfirst()")) {
+            assertDoesntContain(names(header + value + ".<caret> }"), "name", "score", "trim", "len")
+        }
+    }
+
     fun testIndexedFieldChain() {
         val header = student + "fn f(classroom: Vec<Student>) { let i: u64 = 0\n"
         assertEquals(setOf("name", "score"), names(header + "classroom[i].<caret> }"))
@@ -332,6 +354,21 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testCallChainPopup() {
+        val code = "struct Student { name: str, score: u64 }\nfn first() -> Student {}\nfn f() { first()<caret> }"
+        myFixture.configureByText("main.blood", code)
+        type(".")
+        assertEquals(setOf("name", "score"), lookup.items.map { it.lookupString }.toSet())
+        type("na\n.tr\n")
+        myFixture.checkResult(code.replace("<caret>", ".name.trim()<caret>"))
+        type(".")
+        val items = lookup.items.map { it.lookupString }
+        assertContainsElements(items, "len", "trim")
+        assertDoesntContain(items, "name", "score")
+        type("le\n")
+        myFixture.checkResult(code.replace("<caret>", ".name.trim().len()<caret>"))
+    }
+
     fun testIndexedElementPopupShowsFieldTypes() {
         val code = "struct Student { name: str, score: u64 }\nfn f(classroom: Vec<Student>) { classroom[0]<caret> }"
         myFixture.configureByText("main.blood", code)

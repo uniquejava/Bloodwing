@@ -232,19 +232,42 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         return declared.filterNot { it.name in used }.map { it.copy(initializerField = true) }
     }
 
+    // Walk back over complete calls, then resolve each field or call from left to right.
     private fun members(end: Int): List<Suggestion> {
+        val chain = ArrayDeque<Int>()
         var root = end
-        while (word(root - 1) == ".") root -= 2
-        var type = if (word(root) == "]") {
-            val open = enclosingDelimiter(root)
-            if (word(open - 2) == "." || elementIndexClose(open) != root) return emptyList()
-            indexedType(open - 1)
-        } else {
-            binding(word(root))?.type ?: return staticMembers(word(end))
+        while (true) {
+            if (word(root) == ")") {
+                val open = enclosingDelimiter(root)
+                if (word(open) != "(" || closingDelimiter(open) != root) return emptyList()
+                root = open - 1
+            }
+            if (word(root - 1) != ".") break
+            chain.addFirst(root)
+            root -= 2
         }
-        for (i in root + 2..end step 2) {
-            type = fields[base(type)]?.find { it.name == word(i) }?.type ?: return emptyList()
+        var candidates = when {
+            word(root) == "]" -> {
+                val open = enclosingDelimiter(root)
+                if (word(open - 2) == "." || elementIndexClose(open) != root) return emptyList()
+                instanceMembers(indexedType(open - 1))
+            }
+            word(root + 1) == "(" -> {
+                if (binding(word(root)) != null) return emptyList()
+                instanceMembers(globals[word(root)]?.type.orEmpty())
+            }
+            else -> binding(word(root))?.let { instanceMembers(it.type) } ?: staticMembers(word(root))
         }
+        for (i in chain) {
+            val called = word(i + 1) == "("
+            val member = candidates.find { it.name == word(i) && (it.args != null) == called } ?: return emptyList()
+            candidates = instanceMembers(member.type)
+        }
+        return candidates
+    }
+
+    private fun instanceMembers(type: String): List<Suggestion> {
+        if (!isLocalOrStandard(type)) return emptyList()
         val owner = base(type)
         val values = fields[owner] ?: BloodMembers.instances[owner].orEmpty()
         return values + methods[owner].orEmpty()
@@ -255,6 +278,10 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
 
     private fun elementIndexClose(open: Int): Int {
         if (word(open) != "[" || open in lineSeparators) return -1
+        return closingDelimiter(open, index = true)
+    }
+
+    private fun closingDelimiter(open: Int, index: Boolean = false): Int {
         val expected = ArrayDeque<String>()
         for (i in open + 1 until caret) {
             when (val token = word(i)) {
@@ -263,11 +290,15 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 "{" -> expected.addLast("}")
                 "\${" -> expected.addLast("end-hole")
                 "]", ")", "}", "end-hole" -> {
-                    if (expected.isEmpty()) return if (token == "]" && i > open + 1) i else -1
+                    if (expected.isEmpty()) {
+                        val valid = if (index) token == "]" && i > open + 1 else token == ")"
+                        return if (valid) i else -1
+                    }
                     if (expected.removeLast() != token) return -1
                 }
                 // Ranges select slices. Commas in a nested call are fine.
-                "..", "..=", "...", ",", ";", "fn", "let" -> if (expected.isEmpty()) return -1
+                "..", "..=", "...", "," -> if (index && expected.isEmpty()) return -1
+                ";", "fn", "let" -> if (expected.isEmpty()) return -1
             }
         }
         return -1
@@ -277,9 +308,13 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         val type = binding(word(receiver))?.type ?: return ""
         if (type.substringBefore('<') !in listOf("Vec", "std.Vec") || !type.endsWith(">")) return ""
         val element = type.substringAfter('<').dropLast(1).removePrefix("view ")
-        // A qualified type may be unrelated to a same-named struct in this file.
-        val owner = element.substringBefore('<')
-        return if ('.' !in owner || owner.removePrefix("std.") in BloodMembers.instances) element else ""
+        return element.takeIf { isLocalOrStandard(it) }.orEmpty()
+    }
+
+    // A qualified type may be unrelated to a same-named struct in this file.
+    private fun isLocalOrStandard(type: String): Boolean {
+        val owner = type.substringBefore('<')
+        return '.' !in owner || owner.removePrefix("std.") in BloodMembers.instances
     }
 
     private fun inferredType(i: Int): String = when {
