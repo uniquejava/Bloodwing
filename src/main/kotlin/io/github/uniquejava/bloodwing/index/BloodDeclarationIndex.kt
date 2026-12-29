@@ -20,20 +20,29 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration.Kind
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.entryName
+import io.github.uniquejava.bloodwing.lang.analysis.mainDeclarations
+import io.github.uniquejava.bloodwing.project.BloodSources
 import io.github.uniquejava.bloodwing.project.bloodSources
+import io.github.uniquejava.bloodwing.project.packageSources
 import java.io.DataInput
 import java.io.DataOutput
+
+// Impossible as a namespace. Find all package entry points with one scoped query.
+private const val ENTRIES = "<main>"
 
 /** The index owns file identity. A move or manifest edit must never require re-lexing siblings. */
 internal class BloodDeclarationIndex : FileBasedIndexExtension<String, List<BloodDeclaration>>() {
     override fun getName() = NAME
-    override fun getVersion() = 7
+    override fun getVersion() = 8
     override fun dependsOnFileContent() = true
     override fun getInputFilter() = DefaultFileTypeSpecificInputFilter(BloodFileType.INSTANCE)
     override fun getKeyDescriptor() = EnumeratorStringDescriptor.INSTANCE
     override fun getValueExternalizer(): DataExternalizer<List<BloodDeclaration>> = Declarations
     override fun getIndexer() = DataIndexer<String, List<BloodDeclaration>, FileContent> { input ->
-        BloodAnalysis(input.contentAsText, "").namespaces
+        val file = BloodAnalysis(input.contentAsText, "")
+        val mains = file.mainDeclarations()
+        if (mains.isEmpty()) file.namespaces else file.namespaces + (ENTRIES to mains)
     }
 
     companion object {
@@ -84,13 +93,22 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
 }
 
 internal fun PsiFile.siblingDeclarations(namespace: String): List<BloodDeclaration> {
-    val current = virtualFile ?: return emptyList()
     if (DumbService.isDumb(project) || namespace.startsWith('<')) return emptyList()
-    val sources = current.bloodSources() ?: return emptyList()
+    return packageDeclarations(namespace, virtualFile?.bloodSources() ?: return emptyList())
+}
+
+internal fun PsiFile.packageEntries(): List<String> {
+    if (DumbService.isDumb(project)) return emptyList()
+    val sources = virtualFile?.packageSources() ?: return emptyList()
+    return packageDeclarations(ENTRIES, sources).map { it.entryName }.distinct()
+}
+
+private fun PsiFile.packageDeclarations(key: String, sources: BloodSources): List<BloodDeclaration> {
+    val current = virtualFile
     val scope = GlobalSearchScopesCore.directoryScope(project, sources.root, true)
     return try {
         buildList {
-            FileBasedIndex.getInstance().processValues(BloodDeclarationIndex.NAME, namespace, null, { file, declarations ->
+            FileBasedIndex.getInstance().processValues(BloodDeclarationIndex.NAME, key, null, { file, declarations ->
                 ProgressManager.checkCanceled()
                 if (file != current && file in sources) {
                     // Bare names and record fields are shared. Private associated calls are file-local.

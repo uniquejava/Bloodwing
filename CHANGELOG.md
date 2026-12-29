@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Complete fields, dependency sources and capabilities in `package.blood` and `workspace.blood`. For `toolchain`, Bloodwing suggests the local default or the newest installed version if no default is set.
 - Run a Blood package entry or standalone script from the green triangle beside `main` or choose **Current File** in the Run toolbar.
 - Enable **Keep toolbar selection when running from the gutter** in **Settings → Languages & Frameworks → Blood** to keep **Current File** or a selected configuration. By default, Blood follows the IDE's behavior.
 - Type `@` to complete `derive` or `inline`. Inside `@derive(...)`, choose names such as `Eq` and `std.Show`. Already listed targets are omitted.

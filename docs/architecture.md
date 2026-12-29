@@ -31,6 +31,10 @@ In `Line.new("mug", 2)`, [call analysis](../src/main/kotlin/io/github/uniquejava
 
 All three editor entry points pass a `siblingDeclarations` lookup bound to the current file. Resolution asks for declarations by namespace. The index adapter handles IntelliJ index availability. If the project is indexing, the source scope is unknown or the index becomes unavailable during a query, current-file declarations and built-in signatures remain available.
 
+## Manifest completion
+
+[Manifest completion](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodManifestCompletion.kt) uses the current document's delimiters to locate a field or list. The [manifest rules](../src/main/kotlin/io/github/uniquejava/bloodwing/project/BloodManifest.kt) supply the allowed fields and variants. For `entry`, the declaration index stores the Run action's eligible functions under a separate `<main>` key. This query spans namespaces within the same package and applies the current source layout. For `toolchain`, the plugin reads Blood's local installation directories without starting the compiler.
+
 ## Package map
 
 The [Kotlin root package](../src/main/kotlin/io/github/uniquejava/bloodwing) is `io.github.uniquejava.bloodwing`. It holds `BloodLanguage` and `BloodFileType`. All Kotlin packages belong to one Gradle plugin project. A [Blood package](../GLOSSARY.md#blood-package) belongs to a user’s Blood project.

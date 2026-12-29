@@ -35,7 +35,11 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
         if (parameters.completionType != CompletionType.BASIC) return
         val token = parameters.position.node.elementType
-        if (BloodTokenTypes.COMMENTS.contains(token) || BloodTokenTypes.STRINGS.contains(token)) return
+        if (BloodTokenTypes.COMMENTS.contains(token)) return
+        if (BloodTokenTypes.STRINGS.contains(token)) {
+            completeManifestString(parameters, result)
+            return
+        }
         val source = parameters.editor.document.immutableCharSequence
         val offset = parameters.offset
         var start = offset
@@ -46,6 +50,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val matches = result.withPrefixMatcher(prefix)
         val file = parameters.originalFile
         val analysis = BloodAnalysis.current(parameters.editor.document, file.virtualFile?.url ?: file.name)
+        if (completeManifest(file, analysis, start, matches)) return
         val completions = BloodCompletions(analysis, file::siblingDeclarations, start)
         val items = completions.suggestions(hasPrefix = prefix.isNotEmpty(), autoPopup = parameters.isAutoPopup)
         if (parameters.isAutoPopup && prefix.isNotEmpty() &&
@@ -218,6 +223,10 @@ class BloodAutoPopupHandler : TypedHandlerDelegate() {
 
     override fun checkAutoPopup(charTyped: Char, project: Project, editor: Editor, file: PsiFile): Result {
         if (file !is BloodFile) return Result.CONTINUE
+        if (file.manifestRoot() != null && charTyped in "\"[") {
+            AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
+            return Result.STOP
+        }
         if (charTyped != '.' && charTyped != '@') {
             if (charTyped !in " {(,") return Result.CONTINUE
             val end = editor.caretModel.offset
@@ -226,7 +235,8 @@ class BloodAutoPopupHandler : TypedHandlerDelegate() {
             val prefix = doc.charsSequence.subSequence(start, end)
             val trigger = when (charTyped) {
                 '{' -> prefix.trimEnd().lastOrNull()?.isNamePart() == true
-                ' ' -> effectPrefix.containsMatchIn(prefix) || triggersDerive(editor, end, charTyped)
+                ' ' -> (file.manifestRoot() != null && prefix.trimEnd().endsWith(':')) ||
+                    effectPrefix.containsMatchIn(prefix) || triggersDerive(editor, end, charTyped)
                 else -> triggersDerive(editor, end, charTyped)
             }
             if (!trigger) return Result.CONTINUE

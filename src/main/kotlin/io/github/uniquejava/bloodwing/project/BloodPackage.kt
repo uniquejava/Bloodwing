@@ -20,6 +20,11 @@ private val manifestRevision = Key.create<ManifestRevision>("bloodwing.package.s
 internal fun VirtualFile.bloodSources(): BloodSources? {
     val manifest = generateSequence(parent) { it.parent }.firstNotNullOfOrNull { it.findChild("package.blood") }
         ?: return null
+    return manifest.packageSources()?.takeIf { this in it }
+}
+
+internal fun VirtualFile.packageSources(): BloodSources? {
+    val manifest = this
     if (manifest.isDirectory) return null
     val document = FileDocumentManager.getInstance().getDocument(manifest) ?: return null
     val stamp = document.modificationStamp
@@ -35,7 +40,17 @@ internal fun VirtualFile.bloodSources(): BloodSources? {
     val workspace = if (implicit) null else generateSequence(base) { it.parent }
         .firstOrNull { it.hasWorkspaceManifest() }
         ?.takeIf { it.findChild("workspace.blood")?.includesPackage(base, useEditor = true) == true }
-    return BloodSources(base, workspace ?: base, root, layout.unloaded, layout.batches).takeIf { this in it }
+    return BloodSources(base, workspace ?: base, root, layout.unloaded, layout.batches)
+}
+
+/** Only list one path segment per request. Never walk above the package directory. */
+internal fun VirtualFile.sourceDirectories(prefix: String): List<String> {
+    val base = prefix.substringBeforeLast('/', "")
+    if (prefix.startsWith('/') || ".." in base.split('/')) return emptyList()
+    val directory = if (base.isEmpty()) parent else parent?.findFileByRelativePath(base)
+    return directory?.children.orEmpty().filter { child ->
+        child.isDirectory && child.name.first() !in ".~-" && child.name.none { it <= ' ' || it in "\\:,@$\"" }
+    }.map { if (base.isEmpty()) it.name else "$base/" + it.name }
 }
 
 internal class BloodSources(

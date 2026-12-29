@@ -31,6 +31,10 @@ flowchart LR
 
 三个入口都将当前文件的 `siblingDeclarations` 查询函数传给解析逻辑。解析代码知道自己需要哪个命名空间的声明，索引代码单独处理 IntelliJ 的可用状态。索引构建中、文件不属于可查询的包，或索引在查询期间变得不可用时，当前文件和内置签名仍然可用。
 
+## 清单补全
+
+[清单补全](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/completion/BloodManifestCompletion.kt)根据当前文档的括号层级定位字段或列表，再从[清单规则](../src/main/kotlin/io/github/uniquejava/bloodwing/project/BloodManifest.kt)取得可用字段和枚举值。声明索引把符合运行条件的函数另存到 `<main>` 键下，供 `entry` 跨命名空间查询。查询时按当前清单限定同包源码范围。`toolchain` 直接读取 Blood 的本机安装目录，无需启动编译器。
+
 ## 按职责找代码
 
 [源码根包](../src/main/kotlin/io/github/uniquejava/bloodwing) 是 `io.github.uniquejava.bloodwing`，其中的 `BloodLanguage` 和 `BloodFileType` 定义语言与文件类型。所有 Kotlin 包属于同一个 Gradle 插件工程。这里的 Kotlin 包和用户项目中的 [Blood 包](../GLOSSARY.md#blood-package) 各有自己的用途。

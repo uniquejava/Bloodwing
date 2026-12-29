@@ -10,6 +10,13 @@ import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes as T
 
 private val MEMBERS = Key.create<Pair<Long, List<String>>>("bloodwing.workspace.members")
 
+/** A workspace owns its root pin even when the root package isn't listed as a member. */
+internal fun VirtualFile.workspaceOwnsPin(): Boolean {
+    val directory = parent ?: return false
+    val root = generateSequence(directory) { it.parent }.firstOrNull { it.hasWorkspaceManifest() } ?: return false
+    return directory == root || root.findChild("workspace.blood")?.includesPackage(directory, useEditor = true) == true
+}
+
 // A nested workspace.blood can also be an ordinary module. Only a Workspace value starts a boundary.
 internal fun VirtualFile.hasWorkspaceManifest(): Boolean {
     val file = findChild("workspace.blood") ?: return false
