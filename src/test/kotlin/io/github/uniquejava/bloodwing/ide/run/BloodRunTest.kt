@@ -69,14 +69,14 @@ class BloodRunTest : BasePlatformTestCase() {
                 """{"choices":[{"name":"$name"}],"ok":true}"""
             }
             assertEquals(manifest.virtualFile.parent.path, command.workDirectory.path)
-            assertEquals(listOf("test", "--exact", "-k", name), command.parametersList.list)
+            assertEquals(listOf("test", ".", "--exact", "-k", name), command.parametersList.list)
         }
     }
 
     fun testQuotedTitlesUseTheCompilerSpelling() {
         myFixture.addFileToProject("titles/package.blood", """Package { name: "titles" }""")
         val file = myFixture.addFileToProject("titles/spec.blood", """
-            namespace titles.r#type
+            namespace titles.r#type.view
             test "say \"hi\" \\ \u{2603} $$ ${'$'}name ${'$'}{value}"(seed: u64) { assert seed == seed }
             test r#"say "hi""# provide { Clock.Fake } { assert true }
         """.trimIndent())
@@ -87,7 +87,7 @@ class BloodRunTest : BasePlatformTestCase() {
             val settings = ConfigurationContext(file.findElementAt(it.range.first)!!).configuration!!
             (settings.configuration as BloodRunConfiguration).target.entry
         }.toList()
-        assertEquals(listOf("titles.type.say \"hi\" \\ ☃ $ \$name \${value}", "titles.type.say \"hi\""), names)
+        assertEquals(listOf("titles.type.view.say \"hi\" \\ ☃ $ \$name \${value}", "titles.type.view.say \"hi\""), names)
     }
 
     fun testOnlyCompleteTopLevelPackageTestsGetGutters() {
@@ -106,6 +106,7 @@ class BloodRunTest : BasePlatformTestCase() {
             const NOTE: str = r#"test "quoted" {}"#
             fn outer() { test "nested" {} }
             test "" {}
+            test "missing layer" provide {} {}
             test "missing body"
             test "missing closing brace" {
         """.trimIndent())
@@ -138,10 +139,10 @@ class BloodRunTest : BasePlatformTestCase() {
         expectException(ExecutionException::class.java) { target.commandLine(true, null) { error("Not installed") } }
 
         val command = target.commandLine(true, blood) { listing ->
-            assertEquals(listOf("test", "--exact", "-k", "sample.hello", "--list", "--json"), listing.parametersList.list)
+            assertEquals(listOf("test", ".", "--exact", "-k", "sample.hello", "--list", "--json"), listing.parametersList.list)
             """{"choices":[{"name":"sample.hello"}],"ok":true}"""
         }
-        assertEquals(listOf("test", "--exact", "-k", "sample.hello"), command.parametersList.list)
+        assertEquals(listOf("test", ".", "--exact", "-k", "sample.hello"), command.parametersList.list)
         for (listing in listOf(
             """{"choices":[{"name":"other.sample.hello"},{"name":"sample.hello"}],"ok":true}""",
             // After renaming sample.hello, --exact can still pick the other namespace by suffix.
@@ -153,7 +154,7 @@ class BloodRunTest : BasePlatformTestCase() {
         }
     }
 
-    fun testTestGutterReusesSavedConfigurationWithTemporaryToolbarSelection() {
+    fun testGutterReusesSavedTestWithTemporaryToolbarSelection() {
         withRecordedRuns { manager, launched ->
             toggleKeepToolbarSelection(true)
             myFixture.addFileToProject("mixed/package.blood", """Package { name: "mixed" }""")
@@ -186,6 +187,12 @@ class BloodRunTest : BasePlatformTestCase() {
 
     fun testInstalledBloodRunsOnlyTheSelectedTestAndRefusesARenamedTarget() {
         if (findBlood() == null) return
+        myFixture.addFileToProject("workspace.blood", """Workspace { members: ["my shop", "other"] }""")
+        myFixture.addFileToProject("other/package.blood", """Package { name: "other" }""")
+        val other = myFixture.addFileToProject("other/tests.blood", """
+            namespace shop.invoice
+            test "say \"bye\"" { assert true }
+        """.trimIndent())
         myFixture.addFileToProject("my shop/package.blood", """Package { name: "shop" }""")
         val file = myFixture.addFileToProject("my shop/shop_tests.blood", """
             namespace shop
@@ -198,8 +205,83 @@ class BloodRunTest : BasePlatformTestCase() {
         val selected = ConfigurationContext(keyword).configuration!!
         val output = runOutput(selected)
         assertTrue(output, "picked=1 " in output && "passed=1 " in output)
-        runWriteAction { VfsUtil.saveText(file.virtualFile, file.text.replace("hi", "bye")) }
+        runWriteAction {
+            VfsUtil.saveText(file.virtualFile, file.text.replace("hi", "new"))
+            VfsUtil.saveText(other.virtualFile, other.text.replace("bye", "hi"))
+        }
         expectException(ExecutionException::class.java) { runOutput(selected) }
+    }
+
+    fun testUnqualifiedTitleStartingWithDashIsAFilterValue() {
+        myFixture.addFileToProject("flags/package.blood", """Package { name: "flags" }""")
+        val file = myFixture.addFileToProject("flags/tests.blood", """test "--help" { assert true }""")
+        val selected = ConfigurationContext(file.findElementAt(0)!!).configuration!!
+        val config = selected.configuration as BloodRunConfiguration
+        config.checkConfiguration()
+        val command = config.target.commandLine(true, Path.of("blood")) {
+            """{"ok":true,"choices":[{"name":"--help"}]}"""
+        }
+        assertEquals(listOf("test", ".", "--exact", "-k=--help"), command.parametersList.list)
+    }
+
+    fun testTitleHolesAreLiteralEvenWhenTheyContainDeclarationKeywords() {
+        myFixture.addFileToProject("holes/package.blood", """Package { name: "holes" }""")
+        val file = myFixture.addFileToProject("holes/tests.blood", """
+            namespace shop
+            test "uses ${'$'}{namespace}" {}
+            test "second" {}
+        """.trimIndent())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertEquals(2, myFixture.findAllGutters().size)
+        val keyword = file.findElementAt(file.text.lastIndexOf("test "))!!
+        val selected = ConfigurationContext(keyword).configuration!!
+        assertEquals("shop.second", (selected.configuration as BloodRunConfiguration).target.entry)
+    }
+
+    fun testBlockTitlesStripOnlyPhysicalIndentationAndRequireUnicodeScalars() {
+        myFixture.addFileToProject("block/package.blood", """Package { name: "block" }""")
+        val file = myFixture.addFileToProject("block/tests.blood",
+            "namespace shop\ntest \"\"\"\n    a\\n    b\\rC\n    \"\"\" {}\ntest \"\\u{D800}\" {}")
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val selected = ConfigurationContext(file.findElementAt(file.text.indexOf("test "))!!).configuration!!
+        assertEquals("shop.a\n    b\rC", (selected.configuration as BloodRunConfiguration).target.entry)
+        assertEquals(1, myFixture.findAllGutters().size)
+    }
+
+    fun testDottedSuffixCollisionNeedsAUniquePositionalMatch() {
+        myFixture.addFileToProject("collision/package.blood", """Package { name: "shop" }""")
+        val file = myFixture.addFileToProject("collision/spec.blood", """
+            namespace shop
+            test "hello" { assert true }
+            namespace other
+            test "shop.hello" { assert false }
+        """.trimIndent())
+        val selected = ConfigurationContext(file.findElementAt(file.text.indexOf("test "))!!).configuration!!
+        val config = selected.configuration as BloodRunConfiguration
+        val command = config.target.commandLine(true, Path.of("blood")) {
+            if (it.parametersList.list[1] == ".") {
+                """{"choices":[{"name":"other.shop.hello"},{"name":"shop.hello"}],"ok":true}"""
+            } else {
+                """{"choices":[{"name":"shop.hello"}],"ok":true}"""
+            }
+        }
+        assertEquals(listOf("test", "shop.hello", "--exact", "-k", "shop.hello"), command.parametersList.list)
+        if (findBlood() != null) assertTrue("picked=1 " in runOutput(selected))
+    }
+
+    fun testSkippedSelectionCanReportItsReasonInTheConsole() {
+        myFixture.addFileToProject("skip/package.blood", """Package { name: "shop" }""")
+        val file = myFixture.addFileToProject("skip/spec.blood", """
+            namespace shop
+            @skip("wip") test "skip me" { assert false }
+        """.trimIndent())
+        val selected = ConfigurationContext(file.findElementAt(file.text.indexOf("test "))!!).configuration!!
+        val config = selected.configuration as BloodRunConfiguration
+        val command = config.target.commandLine(true, Path.of("blood")) {
+            """{"choices":[],"exclusions":[{"name":"shop.skip me","why":"wip"}],"ok":true}"""
+        }
+        assertEquals(listOf("test", ".", "--exact", "-k", "shop.skip me"), command.parametersList.list)
+        if (findBlood() != null) assertTrue("skipped=1 " in runOutput(selected))
     }
 
     fun testOnlyTopLevelMainGetsARunIcon() {

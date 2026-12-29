@@ -22,11 +22,14 @@ import io.github.uniquejava.bloodwing.project.bloodSources
 class BloodRunLineMarker : RunLineMarkerContributor(), DumbAware {
     override fun getInfo(element: PsiElement): Info? {
         when (element.node.elementType) {
-            BloodTokenTypes.FUNCTION_DECLARATION -> if (element.text !in mainNames) return null
-            BloodTokenTypes.KEYWORD -> if (!element.textMatches("test")) return null
+            BloodTokenTypes.FUNCTION_DECLARATION -> {
+                if (element.text !in mainNames || element.textOffset !in element.containingFile.mainTargets()) return null
+            }
+            BloodTokenTypes.KEYWORD -> {
+                if (!element.textMatches("test") || element.containingFile.testTarget(element.textOffset) == null) return null
+            }
             else -> return null
         }
-        if (element.textOffset !in element.containingFile.runTargets()) return null
         val actions = ExecutorAction.getActions(1)
         for ((index, action) in actions.withIndex()) {
             if (action is ExecutorAction && action.executor.id == DefaultRunExecutor.EXECUTOR_ID) {
@@ -56,23 +59,27 @@ private class BloodGutterRunAction : RunContextAction(DefaultRunExecutor.getRunE
     }
 }
 
-internal fun PsiFile.runTargets(): Map<Int, BloodRunTarget> {
+// Resolve one keyword directly. Building a map of every test for each marker is quadratic.
+internal fun PsiFile.testTarget(offset: Int): BloodRunTarget? {
+    val source = virtualFile ?: return null
+    val document = viewProvider.document ?: return null
+    val name = BloodAnalysis.current(document, source.url).testNames[offset] ?: return null
+    val directory = source.bloodSources()?.packageDir ?: return null
+    return BloodRunTarget(directory.path, name, isTest = true)
+}
+
+internal fun PsiFile.mainTargets(): Map<Int, BloodRunTarget> {
     val source = virtualFile ?: return emptyMap()
     val parent = source.parent ?: return emptyMap()
     val document = viewProvider.document ?: return emptyMap()
     val analysis = BloodAnalysis.current(document, source.url)
     val mains = analysis.mainDeclarations()
-    if (mains.isEmpty() && analysis.testNames.isEmpty()) return emptyMap()
+    if (mains.isEmpty()) return emptyMap()
 
     // Passing a path runs an isolated script in its leading namespace. Package entries
     // need their qualified name and package directory to see declarations in other files.
     val directory = source.bloodSources()?.packageDir
     return buildMap {
-        if (directory != null) {
-            for ((offset, name) in analysis.testNames) {
-                put(offset, BloodRunTarget(directory.path, name, isTest = true))
-            }
-        }
         for (main in mains) {
             val offset = analysis.offsetOf(analysis.wordAt(main.offset) + 1)
             if (directory != null) {

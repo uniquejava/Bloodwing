@@ -42,8 +42,8 @@ class BloodRunConfigurationProducer : LazyRunConfigurationProducer<BloodRunConfi
     private fun target(context: ConfigurationContext): BloodRunTarget? {
         val location = context.psiLocation ?: return null
         val file = location.containingFile as? BloodFile ?: return null
-        val targets = file.runTargets()
-        if (location !is BloodFile) targets[location.textOffset]?.let { return it }
-        return targets.values.singleOrNull { !it.isTest }
+        if (location !is BloodFile) file.testTarget(location.textOffset)?.let { return it }
+        val mains = file.mainTargets()
+        return mains.values.singleOrNull() ?: mains[location.textOffset]
     }
 }

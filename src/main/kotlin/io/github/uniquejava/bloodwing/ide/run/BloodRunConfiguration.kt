@@ -2,6 +2,7 @@ package io.github.uniquejava.bloodwing.ide.run
 
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.Executor
 import com.intellij.execution.configurations.CommandLineState
@@ -53,23 +54,42 @@ internal data class BloodRunTarget(val directory: String, val entry: String, val
         fun command() = GeneralCommandLine(executable.toString()).withWorkingDirectory(Path.of(directory))
         if (!isTest) return command().withParameters("run", entry)
 
-        // Blood's --exact also matches dotted suffixes. Recheck on every launch, including reruns
-        // after a rename where the only remaining match could be in a different namespace.
-        val args = listOf("test", "--exact", "-k", entry)
-        val listing = listTests(command().withParameters(args).withParameters("--list", "--json"))
-        val result = try {
-            JsonParser.parseString(listing)
-        } catch (_: JsonParseException) {
-            null
+        val filter = if (entry.startsWith('-')) listOf("-k=$entry") else listOf("-k", entry)
+        fun test(selector: String) = command().withParameters("test", selector, "--exact").withParameters(filter)
+        fun matches(selector: String) = listedNames(listTests(test(selector).withParameters("--list", "--json")))
+
+        // Without an explicit directory, Blood also searches sibling workspace members.
+        // Recheck the full name even on rerun, since --exact accepts dotted suffixes.
+        val local = matches(".")
+        if (local.singleOrNull() == entry) return test(".")
+        // A positional target gives the full name precedence over other suffix matches.
+        if (local.count { it == entry } == 1 && !entry.startsWith('-') && matches(entry).singleOrNull() == entry) {
+            return test(entry)
         }
-        val report = result?.takeIf { it.isJsonObject }?.asJsonObject
-        val choice = report?.get("choices")?.takeIf { it.isJsonArray }?.asJsonArray?.singleOrNull()
-        val name = choice?.takeIf { it.isJsonObject }?.asJsonObject?.get("name")
-        if (report?.get("ok")?.toString() != "true" || name?.isJsonPrimitive != true || name.asString != entry) {
-            throw ExecutionException("Cannot uniquely select Blood test '$entry'. Check the name and run it from the gutter.")
-        }
-        return command().withParameters(args)
+        throw ExecutionException("Cannot uniquely select Blood test '$entry'. Check the name and run it from the gutter.")
     }
+}
+
+private fun listedNames(listing: String): List<String> {
+    val result = try {
+        JsonParser.parseString(listing)
+    } catch (_: JsonParseException) {
+        return emptyList()
+    }
+    if (!result.isJsonObject || result.asJsonObject["ok"] != JsonPrimitive(true)) return emptyList()
+    // A skipped test appears in exclusions. Let the Run console show Blood's reason.
+    val names = mutableListOf<String>()
+    for (key in listOf("choices", "exclusions")) {
+        val rows = result.asJsonObject[key] ?: continue
+        if (!rows.isJsonArray) return emptyList()
+        for (row in rows.asJsonArray) {
+            if (!row.isJsonObject) return emptyList()
+            val name = row.asJsonObject["name"]
+            if (name?.isJsonPrimitive != true || !name.asJsonPrimitive.isString) return emptyList()
+            names.add(name.asString)
+        }
+    }
+    return names
 }
 
 class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
@@ -88,9 +108,13 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
     override fun getConfigurationEditor(): SettingsEditor<BloodRunConfiguration> = BloodRunEditor(target.isTest)
 
     override fun checkConfiguration() {
-        val (directory, entry) = target
+        val (directory, entry, isTest) = target
         if (directory.isBlank()) throw RuntimeConfigurationError("Specify the working directory.")
-        if (entry.isBlank() || entry.startsWith('-')) throw RuntimeConfigurationError("Specify a Blood entry or script.")
+        if (isTest) {
+            if (entry.isEmpty()) throw RuntimeConfigurationError("Specify a Blood test name.")
+        } else if (entry.isBlank() || entry.startsWith('-')) {
+            throw RuntimeConfigurationError("Specify a Blood entry or script.")
+        }
     }
 
     private fun listTests(command: GeneralCommandLine): String {

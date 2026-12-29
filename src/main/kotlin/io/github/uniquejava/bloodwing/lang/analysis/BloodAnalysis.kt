@@ -32,6 +32,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val parameterLists = mutableSetOf<Int>()
     val signatures = mutableSetOf<Int>()
     val functionBodies = mutableMapOf<Int, BloodDeclaration>()
+    /** Qualified test names by the source offset of the test keyword. */
     val testNames = mutableMapOf<Int, String>()
     val sections = mutableMapOf<Int, String>()
 
@@ -139,9 +140,11 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val bodies = ArrayDeque<Int>()
         val owners = mutableMapOf<Int, Owner>()
         var testBody = -1
-        var testStart = -1
+        var testKeyword = -1
         for (i in words.indices) {
             ProgressManager.checkCanceled()
+            // Even ${...} in a test title is literal text, never a declaration.
+            if (i < testBody) continue
             val token = word(i)
             // Keywords can be path segments, including the last segment of a namespace.
             if (word(i - 1) == "." && token.firstOrNull()?.isLetter() == true) continue
@@ -149,7 +152,9 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             val isPrivate = word(i - 1) == "priv"
             when (token) {
                 "namespace" -> {
-                    namespace = typeAt(i + 1).replace("r#", "").ifEmpty { "<incomplete at $i>" }
+                    // Namespace segments like view are names. Type formatting would add spaces.
+                    namespace = words.subList(i + 1, typeEnd(i + 1)).joinToString("") { it.removePrefix("r#") }
+                        .ifEmpty { "<incomplete at $i>" }
                     sections[i] = namespace
                     bodies.clear()
                 }
@@ -157,14 +162,14 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 "test" -> if (bodies.isEmpty() && !namespace.startsWith('<')) {
                     val end = stringEnds[i + 1] ?: continue
                     testBody = testBodyStart(end + 1) ?: continue
-                    testStart = i
+                    testKeyword = i
                 }
                 "}" -> if (bodies.removeLastOrNull() == testBody) {
                     val lexer = BloodLexer()
-                    lexer.start(source, starts[testStart + 1], starts[testBody], 0)
+                    lexer.start(source, starts[testKeyword + 1], starts[testBody], 0)
                     val title = lexer.stringValue(literalHoles = true) ?: continue
                     if (title.isEmpty() || '\u0000' in title) continue
-                    testNames[starts[testStart]] = if (namespace.isEmpty()) title else "$namespace.$title"
+                    testNames[starts[testKeyword]] = if (namespace.isEmpty()) title else "$namespace.$title"
                 }
                 "const" -> if (bodies.isEmpty() && word(i + 2) == ":") {
                     add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, declaredType = typeAt(i + 3)))
@@ -210,7 +215,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
         if (word(i) == "provide" && word(i + 1) == "{") {
             val close = forEachTopLevel(i + 2) {}
-            if (word(close) != "}") return null
+            if (close == i + 2 || word(close) != "}") return null
             i = close + 1
         }
         return i.takeIf { word(it) == "{" }

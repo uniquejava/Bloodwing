@@ -9,7 +9,7 @@ internal fun BloodLexer.stringValue(literalHoles: Boolean = false): String? {
         return tokenText.substringAfter('"').substringBeforeLast('"')
     }
     if (tokenType != T.STRING_START || !tokenText.startsWith('"')) return null
-    val block = tokenText == "\"\"\""
+    val lines = if (tokenText == "\"\"\"") mutableListOf<String>() else null
     advance()
     val value = StringBuilder()
     var depth = 0
@@ -25,22 +25,30 @@ internal fun BloodLexer.stringValue(literalHoles: Boolean = false): String? {
             }
             tokenType != T.STRING && !(literalHoles && tokenType == T.INTERPOLATION_NAME) -> return null
         }
-        value.append(tokenText)
+        if (lines != null && depth == 0 && tokenType == T.STRING) {
+            // Only physical line breaks start indented lines. Escaped newlines stay in value.
+            for (c in tokenText) {
+                if (c == '\n') {
+                    lines.add(value.toString())
+                    value.setLength(0)
+                } else value.append(c)
+            }
+        } else value.append(tokenText)
         advance()
     }
     if (tokenType == null) return null
-    return if (block) blockValue(value.toString()) else value.toString()
-}
-
-private fun blockValue(value: String): String {
-    val indent = value.substringAfterLast('\n')
-    return value.substringAfter('\n').substringBeforeLast('\n').lines()
-        .joinToString("\n") { it.removePrefix(indent) }
+    if (lines == null) return value.toString()
+    val indent = value.toString()
+    if (lines.firstOrNull()?.isBlank() != true) return null
+    return lines.drop(1).joinToString("\n") {
+        if (indent.startsWith(it)) "" else it.removePrefix(indent)
+    }
 }
 
 private fun escapeValue(escape: String): Int? = when (val c = escape[1]) {
     'x' -> escape.drop(2).toIntOrNull(16)?.takeIf { it < 128 }
-    'u' -> escape.substringAfter('{').dropLast(1).removePrefix("+").toIntOrNull(16)?.takeIf(Character::isValidCodePoint)
+    'u' -> escape.substringAfter('{').dropLast(1).removePrefix("+").toIntOrNull(16)
+        ?.takeIf { Character.isValidCodePoint(it) && it !in 0xD800..0xDFFF }
     'n' -> '\n'.code
     't' -> '\t'.code
     'r' -> '\r'.code
