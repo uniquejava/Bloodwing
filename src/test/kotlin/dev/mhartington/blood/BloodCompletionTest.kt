@@ -224,6 +224,37 @@ class BloodCompletionTest : BasePlatformTestCase() {
         complete(code, "len", code.replace("le<caret>()", "len()<caret>"))
     }
 
+    fun testCollectionSignatures() {
+        val header = student + "fn f(xs: Vec<Student>, scores: Map<str, u64>, tags: Set<str>, " +
+            "groups: Map<str, Vec<Student>>, words: Vec<str>, " +
+            "nested: Map<V, Map<str, Ticket>>, partial: Map<str, _>, unknown: Vec) { "
+        fun signatures(receiver: String): Map<String, Pair<String?, String?>> {
+            myFixture.configureByText("main.blood", header + "$receiver.<caret> }")
+            return myFixture.completeBasic().associate { item ->
+                val display = LookupElementPresentation()
+                item.renderElement(display)
+                item.lookupString to (display.tailText to display.typeText)
+            }
+        }
+        val xs = signatures("xs")
+        assertEquals("(move x: Student)", xs["push"]?.first)
+        assertEquals("(x: Student)" to "bool", xs["contains"])
+        assertEquals("(i: u64)" to "Option<Student>", xs["get_cloned"])
+        assertEquals("Student fails { NotFound }", xs["get"]?.second)
+        val scores = signatures("scores")
+        assertEquals("(move k: str, move v: u64)", scores["insert"]?.first)
+        assertEquals("(k: str)" to "Option<u64>", scores["get_cloned"])
+        assertEquals("(x: str)" to "bool", signatures("tags")["contains"])
+        assertEquals("Option<Vec<Student>>", signatures("groups")["get_cloned"]?.second)
+        assertEquals("(move k: V, move v: Map<str, Ticket>)", signatures("nested")["insert"]?.first)
+        assertEquals("(move k: str, move v: V)", signatures("partial")["insert"]?.first)
+        assertEquals("Vec<str>", signatures("scores")["keys"]?.second)
+        assertEquals("(move x: str)", signatures("words")["push"]?.first)
+        assertEquals("(move x: T)", signatures("unknown")["push"]?.first)
+        val code = header + "xs.pu<caret> }"
+        complete(code, "push", code.replace("pu<caret>", "push(<caret>)"))
+    }
+
     fun testInferredMap() {
         val code = "fn f() needs { Prices } { let scores = index_scores(xs)\n scores.in<caret> }\nfn index_scores(xs: Vec<Student>) -> Map<str, u64> {}"
         complete(code, "insert", code.replace("in<caret>", "insert(<caret>)"))

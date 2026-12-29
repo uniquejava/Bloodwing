@@ -40,6 +40,44 @@ internal object BloodMembers {
         "Option" to listOf(call("is_some", "bool"), call("is_none", "bool"), call("unwrap_or", "T", "move fallback: T")),
         "Result" to listOf(call("is_ok", "bool"), call("is_err", "bool"), call("ok", "Option<T>"), call("err", "Option<E>")),
     )
+
+    private val placeholder = Regex("""\b[TKV]\b""")
+
+    fun instanceMethods(owner: String, type: String): List<Suggestion> {
+        val methods = instances[owner] ?: return emptyList()
+        val parameters = when (owner) {
+            "Vec", "Set" -> listOf("T")
+            "Map" -> listOf("K", "V")
+            else -> return methods
+        }
+        val arguments = typeArguments(type)
+        if (arguments.size != parameters.size) return methods
+        val known = parameters.zip(arguments).filter { it.second.isNotBlank() && it.second != "_" }.toMap()
+        fun specialize(text: String) = placeholder.replace(text) { known[it.value] ?: it.value }
+        return methods.map { it.copy(type = specialize(it.type), args = it.args?.let(::specialize)) }
+    }
+
+    // Split only the receiver's arguments. Nested Map keys or values can contain commas too.
+    private fun typeArguments(type: String): List<String> {
+        var start = type.indexOf('<') + 1
+        if (start == 0 || !type.endsWith('>')) return emptyList()
+        val result = mutableListOf<String>()
+        var depth = 0
+        for (i in start until type.lastIndex) {
+            when (type[i]) {
+                '<', '(', '[' -> depth++
+                '>', ')', ']' -> if (--depth < 0) return emptyList()
+                ',' -> if (depth == 0) {
+                    result.add(type.substring(start, i).trim())
+                    start = i + 1
+                }
+            }
+        }
+        if (depth != 0) return emptyList()
+        result.add(type.substring(start, type.lastIndex).trim())
+        return result
+    }
+
     val constructors = mapOf(
         "Vec" to listOf(call("new", "Vec<T>"), call("with_capacity", "Vec<T>", "cap: u64")),
         "Map" to listOf(call("new", "Map<K, V>")),

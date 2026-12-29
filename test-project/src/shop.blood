@@ -95,3 +95,13 @@ test "completion after a function call" {
     // then repeat for trim and len. Each no-argument call leaves the caret after ().
     assert sample_line(" tea ").sku.trim().len() == 3
 }
+
+test "collection method signatures" {
+    let lines: Vec<Line> = []
+    // Retype the dot and inspect push. Its parameter should read move x: Line.
+    lines.push(sample_line("tea"))
+    let counts: Map<str, u64> = Map.new()
+    // Compare insert (move k: str, move v: u64) and get_cloned returning Option<u64>.
+    counts.insert("tea", lines.len())
+    assert counts.get_cloned("tea") == .Some(1)
+}

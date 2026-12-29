@@ -269,7 +269,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun instanceMembers(type: String): List<Suggestion> {
         if (!isLocalOrStandard(type)) return emptyList()
         val owner = base(type)
-        val values = fields[owner] ?: BloodMembers.instances[owner].orEmpty()
+        val values = fields[owner] ?: BloodMembers.instanceMethods(owner, type)
         return values + methods[owner].orEmpty()
     }
 

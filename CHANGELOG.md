@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Vec, Map and Set method suggestions show known element, key and value types in parameters and return types.
 - Dot completion follows explicit return types through same-file function calls, fields and method calls such as `sample_line("tea").sku.trim().len()`.
 - Dot completion shows members of a known Vec element after indexing or assigning it to a local variable. It also follows fields such as `lines[0].sku`.
 - Basic completion filters suggestions to types in variable annotations, return types and common container type arguments. After a top-level `pub` or `priv`, it suggests declaration keywords.
