@@ -52,7 +52,11 @@ internal class BloodCompletions(
     private val scope = BloodScope(file, siblingDeclarations, caret, startsLine)
 
     private fun word(i: Int) = file.word(i)
-    private fun BloodSymbol.suggestion() = Suggestion(name, type, args?.joinToString())
+    private fun BloodSymbol.suggestion(): Suggestion {
+        // Built-in completions have always included failure rows next to the return type.
+        val detail = if (arity == null && effects.isNotEmpty()) "$type $effects".trimStart() else type
+        return Suggestion(name, detail, args?.joinToString())
+    }
     private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
     fun suggestions(allowFill: Boolean, effectsOnly: Boolean = false): List<Suggestion> {
@@ -130,7 +134,7 @@ internal class BloodCompletions(
         val dot = caret - 1
         if (dot != open + 1 && dot !in file.lineSeparators && word(dot - 1) != ";") return null
         val end = if (word(next) == "(") file.forEachTopLevel(next + 1) {} + 1 else next
-        return function.type.removePrefix("view ").takeIf { word(end) == "}" || word(end) == "" }
+        return function.type.takeIf { word(end) == "}" || word(end) == "" }
     }
 
     // A header can include type parameters, a qualified layer name or a default service provider.

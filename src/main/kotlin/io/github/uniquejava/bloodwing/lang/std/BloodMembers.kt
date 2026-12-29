@@ -2,23 +2,25 @@ package io.github.uniquejava.bloodwing.lang.std
 
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
 
+internal fun call(name: String, type: String = "", vararg args: String, effects: String = "") =
+    BloodSymbol(name, type, args.toList(), effects = effects)
+
 // Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.
 internal object BloodMembers {
-    private fun call(name: String, type: String = "", vararg args: String) = BloodSymbol(name, type, args.toList())
     private val sized = listOf(call("len", "u64"), call("is_empty", "bool"))
     private val collection = sized + call("clear")
 
     val instances = mapOf(
         "Vec" to collection + listOf(
             call("contains", "bool", "x: T"), call("push", "", "move x: T"),
-            call("pop", "T fails { NotFound }"), call("sort"),
-            call("get", "T fails { NotFound }", "i: u64"), call("get_view", "Option<view T>", "i: u64"),
+            call("pop", "T", effects = "fails { NotFound }"), call("sort"),
+            call("get", "T", "i: u64", effects = "fails { NotFound }"), call("get_view", "Option<view T>", "i: u64"),
             call("get_cloned", "Option<T>", "i: u64"), call("slice", "Vec<T>", "from: u64", "to: u64"),
-            call("remove", "T fails { NotFound }", "i: u64"), call("view_of", "[T]"),
+            call("remove", "T", "i: u64", effects = "fails { NotFound }"), call("view_of", "[T]"),
         ),
         "Map" to collection + listOf(
             call("contains", "bool", "k: K"), call("insert", "", "move k: K", "move v: V"),
-            call("remove", "Option<V>", "k: K"), call("get", "V fails { NotFound }", "k: K"),
+            call("remove", "Option<V>", "k: K"), call("get", "V", "k: K", effects = "fails { NotFound }"),
             call("get_view", "Option<view V>", "k: K"), call("get_cloned", "Option<V>", "k: K"),
             call("keys_view", "[K]"), call("keys", "Vec<K>"), call("capacity", "u64"),
         ),
@@ -35,20 +37,21 @@ internal object BloodMembers {
         "Result" to listOf(call("is_ok", "bool"), call("is_err", "bool"), call("ok", "Option<T>"), call("err", "Option<E>")),
     )
 
-    private val placeholder = Regex("""\b[TKV]\b""")
+    private val placeholder = Regex("""\b[TKVE]\b""")
 
     fun instanceMethods(owner: String, type: String): List<BloodSymbol> {
         val methods = instances[owner] ?: return emptyList()
         val parameters = when (owner) {
-            "Vec", "Set" -> listOf("T")
+            "Vec", "Set", "Option" -> listOf("T")
             "Map" -> listOf("K", "V")
+            "Result" -> listOf("T", "E")
             else -> return methods
         }
         val arguments = typeArguments(type)
         if (arguments.size != parameters.size) return methods
         val known = parameters.zip(arguments).filter { it.second.isNotBlank() && it.second != "_" }.toMap()
         fun specialize(text: String) = placeholder.replace(text) { known[it.value] ?: it.value }
-        return methods.map { it.copy(type = specialize(it.type), args = it.args?.map(::specialize)) }
+        return methods.map { it.copy(declaredType = specialize(it.declaredType), args = it.args?.map(::specialize)) }
     }
 
     fun variants(type: String): List<BloodSymbol> {

@@ -4,6 +4,8 @@ import com.intellij.openapi.progress.ProgressManager
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.argumentCount
+import io.github.uniquejava.bloodwing.lang.analysis.typeArgumentsBefore
 import io.github.uniquejava.bloodwing.lang.std.BloodMembers
 import io.github.uniquejava.bloodwing.lang.std.BloodStd
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
@@ -65,9 +67,7 @@ internal class BloodScope(
                     if (word(colon) == ":") initializerType = file.typeAt(colon + 1)
                 }
                 "{" -> {
-                    val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf(), { it.name }) {
-                        if (it.type.startsWith("view ")) it.copy(type = it.type.removePrefix("view ")) else it
-                    }
+                    val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
                     // for element in [mut] collection {
                     val loop = i - if (word(i - 2) == "mut") 5 else 4
                     if (word(loop) == "for" && word(loop + 2) == "in") {
@@ -133,7 +133,20 @@ internal class BloodScope(
     }
 
     fun callable(open: Int): BloodSymbol? {
-        val name = word(open - 1)
+        // Both Vec<Line>.with_capacity() and Vec.with_capacity<Line>() are valid.
+        val methodTypes = file.typeArgumentsBefore(open)
+        val dot = (methodTypes ?: open) - 2
+        val name = word(dot + 1)
+        val ownerTypes = if (word(dot) == ".") file.typeArgumentsBefore(dot) else null
+        if (ownerTypes != null || methodTypes != null) {
+            if (word(dot) != "." || (ownerTypes != null && methodTypes != null)) return null
+            val root = (ownerTypes ?: dot) - 1
+            val owner = word(root)
+            if (word(root - 1) in listOf(".", "fn") || binding(owner) != null) return null
+            val constructor = namespace.constructors(owner).singleOrNull { it.name == name } ?: return null
+            val types = if (methodTypes != null) file.typeText(methodTypes, open) else file.typeText(root + 1, dot)
+            return constructor.copy(owner = owner, declaredType = owner + types)
+        }
         if (word(open - 2) == ".") return members(open - 3, null).singleOrNull { it.name == name && it.args != null }
         return if (binding(name) == null) namespace.globals[name] else null
     }
@@ -180,30 +193,12 @@ internal class BloodScope(
         if (arity != null) {
             val open = at + 1
             val close = closingDelimiter(open)
-            if (close < 0 || argumentCount(open) !in arity) return null
+            if (close < 0 || file.argumentCount(open) !in arity) return null
             val propagated = word(close + 1) == "?"
             if (fallible && !propagated) return null
             if (!fallible && propagated) return BloodMembers.successType(type)
         }
-        return type.substringBefore(" fails ").removePrefix("view ")
-    }
-
-    private fun argumentCount(open: Int): Int {
-        var count = 0
-        var labels = false
-        var start = open + 1
-        file.forEachArgumentToken(open) { i ->
-            if (word(i) == ",") {
-                if (i == start) return -1
-                start = i + 1
-            } else if (i == start || (i in file.lineSeparators && word(i) != ".")) {
-                // All trailing labels initialize one struct argument.
-                if (!labels) count++
-                else if (word(i + 1) != ":") return -1
-                labels = word(i + 1) == ":"
-            }
-        }
-        return count
+        return type
     }
 
     private fun elementIndexClose(open: Int): Int {
@@ -295,17 +290,14 @@ internal class BloodScope(
                 root
             }
             (word(i + 1) == "<" || word(i + 3) == "<") && namespace.constructors(root).isNotEmpty() -> {
-                // Both Map<K, V>.new() and Map.new<K, V>() are valid.
                 val beforeDot = word(i + 1) == "<"
                 val open = if (beforeDot) i + 1 else i + 3
                 val end = file.typeArgumentsEnd(open)
-                val dot = if (beforeDot) end else i + 1
                 val call = if (beforeDot) end + 2 else end
-                if (word(end - 1) != ">" || word(dot) != "." || word(call) != "(" ||
-                    namespace.constructors(root).none { it.name == word(dot + 1) }
-                ) return ""
+                if (word(end - 1) != ">" || word(call) != "(") return ""
+                val result = callable(call)?.type ?: return ""
                 i = closingDelimiter(call) + 1
-                root + file.typeText(open, end)
+                result
             }
             word(i + 1) == "." && word(i + 3) == "(" -> {
                 val result = memberType(namespace.staticMembers(root), i + 2) ?: return ""

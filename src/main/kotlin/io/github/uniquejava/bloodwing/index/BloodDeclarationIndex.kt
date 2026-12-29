@@ -51,11 +51,11 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
             out.writeBoolean(d.isPrivate)
             out.writeBoolean(d.fallible)
             IOUtil.writeUTF(out, d.owner.orEmpty())
-            IOUtil.writeUTF(out, d.type)
+            IOUtil.writeUTF(out, d.declaredType)
             IOUtil.writeUTF(out, d.effects)
             DataInputOutputUtil.writeSeq(out, if (d.kind == Kind.STRUCT) d.fields else d.parameters) {
                 IOUtil.writeUTF(out, it.name)
-                IOUtil.writeUTF(out, it.type)
+                IOUtil.writeUTF(out, it.declaredType)
                 out.writeBoolean(it.hasDefault)
                 out.writeBoolean(it.isPrivate)
                 IOUtil.writeUTF(out, it.mode)

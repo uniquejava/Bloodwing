@@ -3,7 +3,7 @@ package io.github.uniquejava.bloodwing.lang.analysis
 /** Null args denotes a value, empty args a call with no explicit parameters. */
 internal data class BloodSymbol(
     val name: String,
-    val type: String = "",
+    val declaredType: String = "",
     val args: List<String>? = null,
     val hasDefault: Boolean = false,
     val isPrivate: Boolean = false,
@@ -12,7 +12,9 @@ internal data class BloodSymbol(
     val fallible: Boolean = false,
     val effects: String = "",
     val owner: String? = null,
-)
+) {
+    val type get() = declaredType.removePrefix("view ")
+}
 
 /** File facts retain source identity even when a namespace is reopened later. */
 internal data class BloodDeclaration(
@@ -23,22 +25,24 @@ internal data class BloodDeclaration(
     val name: String,
     val isPrivate: Boolean,
     val owner: String? = null,
-    val type: String = "",
+    val declaredType: String = "",
     val parameters: List<BloodSymbol> = emptyList(),
     val fields: List<BloodSymbol> = emptyList(),
     val fallible: Boolean = false,
     val effects: String = "",
 ) {
+    val type get() = declaredType.removePrefix("view ")
+
     enum class Kind { STRUCT, ENUM, TYPE, CONSTANT, SERVICE, BUNDLE, FUNCTION, ASSOCIATED, OPERATION, IMPLEMENTATION }
 
     fun call(skipReceiver: Boolean = false): BloodSymbol {
         val args = if (skipReceiver) parameters.drop(1) else parameters
         val signature = args.map {
             val prefix = if (it.mode.isEmpty()) "" else "${it.mode} "
-            "$prefix${it.name}: ${it.type}"
+            "$prefix${it.name}: ${it.declaredType}"
         }
         val required = args.count { !it.hasDefault }
-        return BloodSymbol(name, type, signature, arity = required..args.size, fallible = fallible,
+        return BloodSymbol(name, declaredType, signature, arity = required..args.size, fallible = fallible,
             effects = effects, owner = if (skipReceiver) null else owner)
     }
 }

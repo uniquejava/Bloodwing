@@ -151,7 +151,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 "{" -> bodies.addLast(i)
                 "}" -> bodies.removeLastOrNull()
                 "const" -> if (bodies.isEmpty() && word(i + 2) == ":") {
-                    add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, type = typeAt(i + 3)))
+                    add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, declaredType = typeAt(i + 3)))
                 }
                 "service", "layer", "bundle" -> if (i in declarationHeads && bodies.isEmpty()) {
                     if (token != "layer") {
@@ -208,7 +208,12 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val args = bindings(open + 1, parameters = true)
         var j = forEachTopLevel(open + 1) {}
         if (word(j) != ")") return null
-        val type = if (word(j + 1) == "->") declaredType(j + 2) else ""
+        val result = j + 2
+        val type = if (word(j + 1) == "->") {
+            val end = declaredTypeEnd(result)
+            while (j + 1 < end) signatures.add(++j)
+            typeText(result, end)
+        } else ""
         val name = word(nameIndex)
         val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
         var fallible = false
@@ -258,16 +263,39 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         append('}')
     }
 
-    private fun declaredType(from: Int): String =
-        if (word(from) == "view") "view " + typeAt(from) else typeAt(from)
+    private fun declaredTypeEnd(from: Int): Int {
+        var i = from
+        while (true) {
+            if (word(i) == "view") i++
+            if (word(i) == "fn" && word(i + 1) == "(") i++
+            if (word(i) == "dyn" && word(i + 1).firstOrNull()?.isLetter() == true) i++
+            i = when (word(i)) {
+                "||" -> i + 1
+                "|" -> {
+                    val end = (i + 1 until words.size).firstOrNull { word(it) in listOf("|", "{", "}") } ?: return from
+                    if (word(end) != "|") return from
+                    end + 1
+                }
+                else -> typeEnd(i).takeIf { it > i } ?: return from
+            }
+            if (word(i) != "->") return i
+            i++
+        }
+    }
 
     private fun bindings(from: Int, parameters: Boolean = false): List<BloodSymbol> = buildList {
+        var typeEnd = from
         forEachTopLevel(from) { i ->
+            if (i < typeEnd) return@forEachTopLevel
             if (word(i + 1) == ":") {
                 declarationColons.add(i + 1)
                 val modifier = word(i - 1)
                 val mode = if (modifier == "move" || modifier == "mut") modifier else ""
-                val type = if (parameters) declaredType(i + 2) else typeAt(i + 2)
+                val type = if (parameters) {
+                    typeEnd = declaredTypeEnd(i + 2)
+                    val declared = typeText(i + 2, typeEnd)
+                    if (word(typeEnd) == "fails" && word(typeEnd + 1) == "E") "$declared fails E" else declared
+                } else typeAt(i + 2)
                 add(BloodSymbol(word(i), type, isPrivate = modifier == "priv", mode = mode))
             } else if (word(i) == "=" && isNotEmpty()) {
                 this[lastIndex] = last().copy(hasDefault = true)
@@ -295,23 +323,14 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return words.size
     }
 
-    inline fun forEachArgumentToken(open: Int, visit: (Int) -> Unit): Int {
-        var typeEnd = -1
-        return forEachTopLevel(open + 1) { i ->
-            if (i >= typeEnd) {
-                typeEnd = expressionTypeEnd(i)
-                visit(i)
-            }
-        }
-    }
-
     fun enclosingDelimiter(end: Int, withinStatement: Boolean = false): Int {
         var depth = 0
         var open = end - 1
         while (open >= 0) {
             if (withinStatement && depth == 0) {
                 when (word(open)) {
-                    ";", "let", "fn", "namespace" -> break
+                    "fn" -> if (word(open + 1) != "(") break
+                    ";", "let", "namespace" -> break
                 }
             }
             depth -= nestingChange(open)
@@ -324,7 +343,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     fun returnType(open: Int): String? {
         var body = open
         while (body >= 0) {
-            functionBodies[body]?.let { return it.type.removePrefix("view ") }
+            functionBodies[body]?.let { return it.type }
             if (word(body) == "{") {
                 // A closure owns its returns, even when the outer function has a known type.
                 if (word(body + 1) == "(") {
@@ -363,41 +382,54 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
 
     fun typeAt(from: Int): String {
         val first = if (word(from) == "view") from + 1 else from
+        return typeText(first, typeEnd(first))
+    }
+
+    private fun typeEnd(first: Int): Int {
         if (word(first) == "[" || word(first) == "(") {
             var depth = 0
             for (i in first until words.size) {
-                if (word(i) == "{" || word(i) == "}") return ""
+                if (word(i) == "{" || word(i) == "}") return first
                 depth += nestingChange(i)
-                if (depth == 0) return typeText(first, i + 1)
+                if (depth == 0) return i + 1
             }
-            return ""
+            return first
         }
-        val initial = word(first).firstOrNull() ?: return ""
-        if (!initial.isLetter() && initial != '_') return ""
+        val initial = word(first).firstOrNull() ?: return first
+        if (!initial.isLetter() && initial != '_') return first
         var i = first + 1
         while (word(i) == "." && i + 1 < words.size) i += 2
         if (word(i) == "<") {
             i = typeArgumentsEnd(i)
-            if (word(i - 1) != ">") return ""
+            if (word(i - 1) != ">") return first
         }
-        return typeText(first, i)
+        return i
     }
 
     fun typeText(from: Int, end: Int) =
-        words.subList(from, end).joinToString("") {
+        if (from >= end) "" else words.subList(from, end).joinToString("") {
             when (it) {
-                ",", ";", "view", "mut", "move" -> "$it "
+                ",", ";", "view", "mut", "move", "dyn" -> "$it "
+                "->" -> " -> "
                 else -> it
             }
         }
 
     // Commas in Map<K, V>.new() or Map.new<K, V>() do not separate fields or arguments.
     fun expressionTypeEnd(i: Int): Int {
-        if (word(i) != "<") return i
+        if (word(i) != "<" || i in lineSeparators) return i
         val first = word(i - 1).firstOrNull() ?: return i
         if (!first.isLetter() && first != '_') return i
+        val attached = starts[i - 1] + word(i - 1).length == starts[i]
+        // Preserve completion for two comparisons such as choose(left < (right), other > (right)).
+        if (!attached && first.isLowerCase() && word(i + 1) == "(") return i
         val end = typeArgumentsEnd(i, expression = true)
-        return if (word(end - 1) == ">" && word(end) in listOf(".", "(", "{")) end else i
+        // While typing Map<str, ... the enclosing ')' or EOF can arrive before the closing '>'.
+        if (end > i && word(end - 1) != ">" && first.isUpperCase() && attached &&
+            word(end) in listOf(")", "}", "")
+        ) return end
+        val follows = end in lineSeparators || word(end) in listOf(".", "(", "{", ",", ")", "]", "}", ";", "")
+        return if (word(end - 1) == ">" && follows) end else i
     }
 
     fun typeArgumentsEnd(open: Int, expression: Boolean = false, allowBounds: Boolean = false): Int {
@@ -422,10 +454,10 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 "<" -> depth++
                 ">" -> depth--
                 "(" -> parens++
-                // In a call, a < (b), c > (d) can be two comparisons.
-                ")" -> if (expression || parens == 0) break else parens--
+                ")" -> if (parens == 0) break else parens--
                 ":" -> if (!allowBounds) break
-                "{", "}", "fn", "let" -> break
+                "fn" -> if (word(i + 1) != "(") break
+                "{", "}", "let" -> break
             }
             i++
         } while (depth > 0 && i < words.size)

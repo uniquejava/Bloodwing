@@ -173,6 +173,7 @@ class BloodParameterInfoTest : BasePlatformTestCase() {
         val expressions = listOf(
             """"tea, \n, mug"""", "Line { sku: \"tea\", qty: 2 }", "get(1, 2)", "[1, 2]",
             "Map<str, Vec<u64>>.new()", "Map.new<str, Vec<u64>>()", "1 // , ignored\n",
+            "Map<(u64, u64), u64>.new()", "gw<str, u64>", "gw<fn(u64) -> u64, str>",
         )
         for (first in expressions) {
             val code = "fn buy(item: Line, qty: u64) {}\nfn f() { buy($first, <caret>2) }"
@@ -284,6 +285,49 @@ class BloodParameterInfoTest : BasePlatformTestCase() {
             pub fn read(line: view Line) -> view str from { line } needs { Prices } { line.sku }
         """.trimIndent(), "fn f() { read(<caret>) }")
         assertEquals("read(«line: view Line») -> view str needs { Prices }", info(full = true))
+    }
+
+    fun testKnownOptionAndResultTypesInBuiltinSignatures() {
+        myFixture.configureByText("shop.blood", """
+            fn f(line: Option<Line>, result: Result<Line, TooMany>) {
+                line.unwrap_or(<caret>); result.err()
+            }
+        """.trimIndent())
+        assertEquals("unwrap_or(«move fallback: Line») -> Line", info(full = true))
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf("err()") + 4)
+        assertEquals("err() -> Option<TooMany>", info(full = true))
+    }
+
+    fun testCallableParameterAndReturnTypes() {
+        myFixture.configureByText("shop.blood", """
+            fn with_cb(cb: fn(u64) -> u64, f: (u64, u64) -> str, item: dyn Show) -> fn(u64) -> u64 { cb }
+            fn f() { with_cb(<caret>) }
+        """.trimIndent())
+        assertEquals("with_cb(«cb: fn(u64) -> u64», f: (u64, u64) -> str, item: dyn Show) -> fn(u64) -> u64",
+            info(full = true))
+    }
+
+    fun testIncompleteMapTypeDoesNotStartAnotherArgument() {
+        myFixture.configureByText("shop.blood", "fn buy(item: Line, qty: u64) {}\nfn f() { buy(Map<str, <caret>) }")
+        assertEquals("«item: Line», qty: u64", info())
+    }
+
+    fun testBothSpellingsOfExplicitConstructorTypes() {
+        for (name in listOf("Vec<Line>.with_capacity", "Vec.with_capacity<Line>")) {
+            myFixture.configureByText("shop.blood", "fn f() { $name(<caret>) }")
+            assertEquals(name, "Vec.with_capacity(«cap: u64») -> Vec<Line>", info(full = true))
+        }
+    }
+
+    fun testForwardedFailureOnCallbackAndFunction() {
+        shop("priv fn run(cb: |u64| -> u64 fails E, n: u64) -> u64 fails E { cb(n)? }",
+            "fn f() { run(work, <caret>) }")
+        assertEquals("run(cb: |u64| -> u64 fails E, «n: u64») -> u64 fails E", info(full = true))
+    }
+
+    fun testBuiltinWithoutReturnTypeKeepsItsFailureRow() {
+        myFixture.configureByText("shop.blood", "fn f() { std.sys.Fs.write(path, <caret>) }")
+        assertEquals("write(path: str, «bytes: Vec<u8>») fails { std.sys.IoError }", info(full = true))
     }
 
     fun testUnfinishedCallAndEditingSeparators() {

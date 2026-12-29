@@ -11,7 +11,7 @@ import com.intellij.psi.PsiElement
 import io.github.uniquejava.bloodwing.index.siblingDeclarations
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
-import io.github.uniquejava.bloodwing.lang.analysis.argumentIndex
+import io.github.uniquejava.bloodwing.lang.analysis.argumentCount
 import io.github.uniquejava.bloodwing.lang.analysis.callAt
 import io.github.uniquejava.bloodwing.lang.resolve.BloodScope
 
@@ -29,8 +29,8 @@ internal class BloodParameterInfoHandler : ParameterInfoHandler<PsiElement, Bloo
 
     override fun findElementForParameterInfo(context: CreateParameterInfoContext): PsiElement? {
         val call = context.analysis().callAt(context.offset) ?: return null
-        context.itemsToShow = arrayOf(Hint(context.resolve(call.open) ?: return null))
-        return context.file.findElementAt(call.anchor)
+        context.itemsToShow = arrayOf(Hint(context.resolve(call.openToken) ?: return null))
+        return context.file.findElementAt(call.anchorOffset)
     }
 
     override fun showParameterInfo(element: PsiElement, context: CreateParameterInfoContext) {
@@ -40,8 +40,8 @@ internal class BloodParameterInfoHandler : ParameterInfoHandler<PsiElement, Bloo
     override fun findElementForUpdatingParameterInfo(context: UpdateParameterInfoContext): PsiElement? {
         val file = context.analysis()
         val call = file.callAt(context.offset) ?: return null
-        if (call.anchor != context.parameterListStart) return null
-        return context.file.findElementAt(file.offsetOf(call.open))
+        if (call.anchorOffset != context.parameterListStart) return null
+        return context.file.findElementAt(file.offsetOf(call.openToken))
     }
 
     override fun processFoundElementForUpdatingParameterInfo(element: PsiElement?, context: UpdateParameterInfoContext) {
@@ -54,7 +54,7 @@ internal class BloodParameterInfoHandler : ParameterInfoHandler<PsiElement, Bloo
         val open = file.wordAt(element.textOffset)
         val hint = context.objectsToView.single() as Hint
         hint.symbol = context.resolve(open) ?: return context.removeHint()
-        context.setCurrentParameter(file.argumentIndex(open, context.offset))
+        context.setCurrentParameter(file.argumentCount(open, beforeOffset = context.offset))
     }
 
     override fun updateUI(hint: Hint, context: ParameterInfoUIContext) {
@@ -77,8 +77,7 @@ internal class BloodParameterInfoHandler : ParameterInfoHandler<PsiElement, Bloo
             }
             if (full) {
                 append(")")
-                if (symbol.type.isNotEmpty() && !symbol.type.startsWith("fails ")) append(" ->")
-                if (symbol.type.isNotEmpty()) append(" ${symbol.type}")
+                if (symbol.declaredType.isNotEmpty()) append(" -> ${symbol.declaredType}")
                 if (symbol.effects.isNotEmpty()) append(" ${symbol.effects}")
             }
         }.ifEmpty { "()" }
