@@ -30,8 +30,9 @@ internal fun VirtualFile.bloodSources(): BloodSources? {
     // src is package-relative. Pathspecs in a workspace member are checkout-relative.
     // Keep the index scope at the package's source root in both cases.
     val implicit = layout.unloaded.isEmpty() && layout.batches.isEmpty()
-    val workspace = if (implicit) null else generateSequence(base.parent) { it.parent }
-        .firstOrNull { it.findChild("workspace.blood")?.includesPackage(base, useEditor = true) == true }
+    val workspace = if (implicit) null else generateSequence(base) { it.parent }
+        .firstOrNull { it.hasWorkspaceManifest() }
+        ?.takeIf { it.findChild("workspace.blood")?.includesPackage(base, useEditor = true) == true }
     return BloodSources(workspace ?: base, root, layout.unloaded, layout.batches).takeIf { this in it }
 }
 
@@ -111,7 +112,12 @@ private fun readSourceLayout(text: CharSequence): SourceLayout? {
         while (lexer.tokenType != T.RBRACKET) {
             if (lexer.tokenType != T.COMMA) {
                 val pattern = lexer.manifestString() ?: return null
-                result.add(pattern.removePrefix("./"))
+                var start = 0
+                while (pattern.startsWith("./", start)) {
+                    start += 2
+                    while (pattern.getOrNull(start) == '/') start++
+                }
+                result.add(pattern.substring(start))
             }
             next()
         }
@@ -122,9 +128,7 @@ private fun readSourceLayout(text: CharSequence): SourceLayout? {
         next()
         val result = mutableListOf<SourceBatch>()
         while (lexer.tokenType != T.RBRACKET) {
-            if (lexer.tokenType == null || lexer.tokenText != "Batch") return null
-            next()
-            if (lexer.tokenType != T.LBRACE) return null
+            if (!lexer.readManifestHeader("Batch")) return null
             next()
             var include = emptyList<String>()
             var exclude = emptyList<String>()
@@ -146,10 +150,7 @@ private fun readSourceLayout(text: CharSequence): SourceLayout? {
         }
         return result
     }
-    lexer.skipManifestTrivia()
-    if (lexer.tokenType == null || lexer.tokenText != "Package") return null
-    next()
-    if (lexer.tokenType != T.LBRACE) return null
+    if (!lexer.readManifestHeader("Package")) return null
     var depth = 1
     var named = false
     var src: String? = null
@@ -188,6 +189,19 @@ private fun readSourceLayout(text: CharSequence): SourceLayout? {
 
 internal fun BloodLexer.skipManifestTrivia() {
     while (tokenType == TokenType.WHITE_SPACE || T.COMMENTS.contains(tokenType)) advance()
+}
+
+// Both Tag { ... } and .Tag { ... } are valid manifest values. Leave the lexer on the brace.
+internal fun BloodLexer.readManifestHeader(tag: String): Boolean {
+    skipManifestTrivia()
+    if (tokenType == T.DOT) {
+        advance()
+        skipManifestTrivia()
+    }
+    if (tokenType == null || tokenText != tag) return false
+    advance()
+    skipManifestTrivia()
+    return tokenType == T.LBRACE
 }
 
 internal fun BloodLexer.manifestString(): String? {

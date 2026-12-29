@@ -9,6 +9,7 @@ import dev.mhartington.blood.BloodDeclaration.Kind
 internal val effectClauses = setOf("needs", "fails")
 private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
 private val typePunctuation = setOf("<", ">", ",", ".", "[", "]", ";", "(", ")", "->", "|", "||", "$")
+private val standaloneJumps = setOf("break", "continue", "return")
 
 internal fun String.isCompleteRawString(): Boolean {
     val quote = indexOf('"')
@@ -50,9 +51,15 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     if (text in declarationKeywords) declarationHeads.add(words.size)
                     if (text in effectClauses) effectBraces.add(words.size + 1)
                 }
-                if (!canEndValue && (kind == BloodTokenTypes.COMMA || kind == BloodTokenTypes.RPAREN ||
-                        kind == BloodTokenTypes.RBRACE || kind == BloodTokenTypes.RBRACKET)) {
-                    unfinishedArguments.add(words.size)
+                if (!canEndValue) {
+                    // A block can end in a bare jump, and a slice can omit its upper bound.
+                    val missingValue = when (kind) {
+                        BloodTokenTypes.COMMA, BloodTokenTypes.RPAREN -> true
+                        BloodTokenTypes.RBRACE -> words.lastOrNull() !in standaloneJumps
+                        BloodTokenTypes.RBRACKET -> words.lastOrNull() != ".."
+                        else -> false
+                    }
+                    if (missingValue) unfinishedArguments.add(words.size)
                 }
                 canEndValue = when (kind) {
                     BloodTokenTypes.COLON, BloodTokenTypes.DOT -> false
@@ -297,6 +304,10 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 val token = word(i)
                 val first = token.firstOrNull() ?: return open
                 if (!first.isLetterOrDigit() && first != '_' && token !in typePunctuation) return open
+                // [u8] can start a type, but values[0] indexes an expression.
+                if (token == "[" && i !in lineSeparators &&
+                    word(i - 1) !in listOf("<", ",", "(", "[", "->", "view", "mut", "move")
+                ) return open
                 if (first.isDigit() && depth == 1 && (word(i - 1) == "<" || word(i - 1) == ",") &&
                     word(open - 1) != "simd"
                 ) return open

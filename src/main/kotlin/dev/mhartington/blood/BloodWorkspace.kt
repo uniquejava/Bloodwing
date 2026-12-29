@@ -16,15 +16,7 @@ internal fun VirtualFile.hasWorkspaceManifest(): Boolean {
     val document = FileDocumentManager.getInstance().getDocument(file) ?: return false
     val lexer = BloodLexer()
     lexer.start(document.immutableCharSequence)
-    lexer.skipManifestTrivia()
-    if (lexer.tokenType == T.DOT) {
-        lexer.advance()
-        lexer.skipManifestTrivia()
-    }
-    if (lexer.tokenType == null || lexer.tokenText != "Workspace") return false
-    lexer.advance()
-    lexer.skipManifestTrivia()
-    return lexer.tokenType == T.LBRACE
+    return lexer.readManifestHeader("Workspace")
 }
 
 /** Completion sees pending edits. Server descriptors continue to use the saved workspace. */

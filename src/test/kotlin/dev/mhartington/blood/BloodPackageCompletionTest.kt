@@ -463,6 +463,23 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertEmpty(names())
     }
 
+    fun testCompletedSliceAndLoopArgumentsKeepCallResults() {
+        shop("""
+            pub fn describe(s: str) -> str { s.clone() }
+            pub fn done(value: ()) -> str { "done" }
+        """.trimIndent())
+        val code = """
+            fn read(text: str) {
+                let label«str» = describe(text[1..].clone())
+                let message«str» = done(loop { break })
+                describe(text[1..].clone()).<caret>
+            }
+        """.trimIndent()
+        open(code.replace(Regex("«[^»]+»"), ""))
+        checkHints(code.replace("<caret>", ""))
+        assertContainsElements(names(), "trim", "len")
+    }
+
     fun testPropagationUsesTheSuccessTypeOfTheDeclaredCall() {
         shop(lines + "\npub fn parsed() -> Result<Line, TooMany> {}\npub fn some_line() -> Option<Line> {}")
         val code = """
@@ -526,6 +543,18 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertEquals(listOf("qty"), names())
     }
 
+    fun testNearestWorkspaceCanLeaveANestedPackageIndependent() {
+        myFixture.addFileToProject("workspace.blood", """Workspace { members: ["inner/shop"] }""")
+        myFixture.addFileToProject("inner/workspace.blood", """Workspace { members: ["other"] }""")
+        myFixture.addFileToProject("inner/other/package.blood", """Package { name: "other" }""")
+        myFixture.addFileToProject("inner/shop/package.blood",
+            """Package { name: "shop", unloaded: ["src/old.blood"] }""")
+        myFixture.addFileToProject("inner/shop/src/old.blood", "namespace shop\npub struct Line { wrong: str }")
+        myFixture.addFileToProject("inner/shop/src/model.blood", "namespace shop\npub struct Line { qty: u64 }")
+        open("fn read(line: Line) { line.<caret> }", "inner/shop/src/shop_tests.blood")
+        assertEquals(listOf("qty"), names())
+    }
+
     fun testGlobstarExcludesDirectAndNestedFilesButKeepsSiblingPaths() {
         myFixture.addFileToProject("package.blood",
             """Package { name: "shop", unloaded: ["src/**/old.blood"] }""")
@@ -555,6 +584,12 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         val source = caller.replace("<caret>", "")
         assertEquals(listOf("qty"), names())
         checkHints(source.replace("let n", "let n«u64»"))
+        replace(manifest, manifest.text.replace("Batch {", ".Batch {"))
+        assertEquals(listOf("qty"), names())
+        replace(manifest, "." + manifest.text)
+        checkHints(source.replace("let n", "let n«u64»"))
+        replace(manifest, manifest.text.replace("src/models/", ".//src/models/").replace("src/*", "././src/*"))
+        assertEquals(listOf("qty"), names())
         replace(manifest, manifest.text.replace("models/legacy", "models/model.blood"))
         assertEquals(listOf("sku"), names())
         checkHints(source)
@@ -603,11 +638,12 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
     fun testComparisonsStillSeparateCallArguments() {
         shop("pub fn pick(x: bool, y: bool) -> str {}")
         val code = """
-            fn f(a: u64, b: u64) {
+            fn f(a: u64, b: u64, values: Vec<u64>) {
                 let label«str» = pick(2u64 < 3, 4u64 > (1))
                 let other«str» = pick(a < 3, b > (1))
                 let last«str» = pick(a < b, 4u64 > (1))
                 let result«str» = pick(a < b + 1, b > (1))
+                let indexed«str» = pick(a < values[0], b > (1))
                 pick(a < b + 1, b > (1)).<caret>
             }
         """.trimIndent()
