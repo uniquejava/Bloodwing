@@ -35,11 +35,13 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
-            if (item.snippet == Snippet.Main || item.snippet == Snippet.HelloWorld) {
-                val hello = item.snippet == Snippet.HelloWorld
-                val preview = if (hello) "pub fn main() { … Hello World … }" else MAIN_SIGNATURE
-                element = element.withTailText("  $preview", true).withInsertHandler { context, _ ->
-                    entryPoint(context, hello)
+            if (item.snippet == Snippet.Main) {
+                element = element.withTailText("  $MAIN_SIGNATURE", true).withInsertHandler { context, _ ->
+                    if (acceptsTemplate(context)) startTemplate(context) {
+                        addTextSegment("$MAIN_SIGNATURE {\n" + bloodIndent(context.project))
+                        addEndVariable()
+                        addTextSegment("\n}")
+                    }
                 }
             } else if (item.snippet is Output) {
                 val output = item.snippet
@@ -48,7 +50,10 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 val print = element.withPresentableText(preview).withTailText("  $stream", true)
                     .withInsertHandler { context, _ ->
                         if (acceptsTemplate(context)) startTemplate(context) {
-                            addOutput(output, "")
+                            addTextSegment(output.beforeMessage)
+                            addVariableSegment("message")
+                            addVariable("message", "", "\"\"", true)
+                            addTextSegment(output.afterMessage)
                             addEndVariable()
                         }
                     }
@@ -108,23 +113,6 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
     private fun acceptsTemplate(context: InsertionContext) = when (context.completionChar) {
         Lookup.NORMAL_SELECT_CHAR, Lookup.REPLACE_SELECT_CHAR, Lookup.AUTO_INSERT_SELECT_CHAR -> true
         else -> false
-    }
-
-    private fun entryPoint(context: InsertionContext, hello: Boolean) {
-        if (!acceptsTemplate(context)) return
-        startTemplate(context) {
-            addTextSegment("$MAIN_SIGNATURE {\n" + bloodIndent(context.project))
-            if (hello) addOutput(Output.LINE, "Hello World") else addEndVariable()
-            addTextSegment("\n}")
-            if (hello) addEndVariable()
-        }
-    }
-
-    private fun Template.addOutput(output: Output, message: String) {
-        addTextSegment(output.beforeMessage)
-        addVariableSegment("message")
-        addVariable("message", "", "\"$message\"", true)
-        addTextSegment(output.afterMessage)
     }
 
     private fun fillFields(context: InsertionContext, fields: List<String>) = startTemplate(context) {

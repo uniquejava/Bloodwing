@@ -513,10 +513,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
             "const VALUE =\n#", "fn f()\n#", "fn f() needs { Shop }\n#", "#()", "#.name",
             "pub type Alias = Pair<str,\n#\n>", "fn f() -> u64 ensures { value => value > 0 }\n#\n{ 1 }",
         )) {
-            for (key in listOf("main", "hw")) {
-                val code = position.replace("#", "$key<caret>")
-                assertNoTemplate(code, key)
-            }
+            assertNoTemplate(position.replace("#", "main<caret>"), "main")
         }
     }
 
@@ -529,14 +526,17 @@ class BloodCompletionTest : BasePlatformTestCase() {
     fun testEntrySkipsExistingMainButKeepsCalls() {
         val main = "pub fn main() {}"
         for (code in listOf("$main\n#", "#\n$main")) {
-            assertNoTemplate(code.replace("#", "hw<caret>"), "hw")
             complete(code.replace("#", "main<caret>"), "main", code.replace("#", "main()<caret>"))
         }
         complete("$main\nfn f() { mai<caret> }", "main", "$main\nfn f() { main()<caret> }")
-        assertNoTemplate("hw<caret>\npriv fn main(", "hw")
+        assertNoTemplate("main<caret>\npriv fn main(", "main")
         val other = "// fn main()\nconst TEXT = \"fn main\"\nservice App { fn main() }\nfn App.main() {}\n"
         complete(other + "main<caret>", "main", other + "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    <caret>\n}")
-        complete("fn hw() {}\nhw<caret>", "hw", "fn hw() {}\nhw()<caret>")
+    }
+
+    fun testOnlyMainStartsAnEntryPoint() {
+        assertNoTemplate("namespace shop\n\nhw<caret>", "hw")
+        complete("fn hw() {}\nfn f() { hw<caret> }", "hw", "fn hw() {}\nfn f() { hw()<caret> }")
     }
 
     fun testPrintTemplateRespectsContext() {
@@ -571,6 +571,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
     fun testPrintOnlyInsideExecutableBlocks() {
         for (position in listOf(
             "pub service Prices default Prices.Fixed { # }", "pub layer Prices.Fixed: Prices { # }",
+            "pub layer Prices.Wrap: Prices needs { Prices } { # }",
             "pub struct Box<T> { # }", "fn f() -> u64 ensures { value => # } { 1 }",
         )) {
             for (key in listOf("sout", "p")) assertNoTemplate(position.replace("#", "$key<caret>"), key)
@@ -600,19 +601,6 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
             assertEquals("main", lookup.currentItem?.lookupString)
             type(accept)
             myFixture.checkResult(code.replace("<caret>", "$entry<caret>\n}"))
-        }
-    }
-
-    fun testHelloWorldSelectsOnlyTheMessage() {
-        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
-        val header = "namespace shop\n\n"
-        for (accept in listOf("\n", "\t")) {
-            myFixture.configureByText("shop.blood", "$header<caret>")
-            type("hw$accept")
-            val output = "$header${entry}std.sys.Stdio.write_out(\""
-            myFixture.checkResult("${output}<selection>Hello World</selection>\\n\")?\n}")
-            type("Hello shop\t")
-            myFixture.checkResult("${output}Hello shop\\n\")?\n}<caret>")
         }
     }
 

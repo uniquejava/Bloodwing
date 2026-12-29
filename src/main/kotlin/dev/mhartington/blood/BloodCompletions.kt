@@ -8,7 +8,6 @@ private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_
 private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
 private val effectClauses = setOf("needs", "fails")
 private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
-private val entryPoints = listOf(Suggestion("main", snippet = Snippet.Main), Suggestion("hw", snippet = Snippet.HelloWorld))
 private val outputs = listOf(
     Suggestion("sout", snippet = Output.LINE),
     Suggestion("soutn", snippet = Output.TEXT),
@@ -193,9 +192,8 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         if (caret != editedWord) return ordinary
         // The popup starts with the first character. IDEA filters these candidates as the user types.
         if (open < 0) {
-            val entry = entryPoints.firstOrNull { it.name.startsWith(word(caret)) } ?: return ordinary
-            if (!canStartEntry() || (entry.name == "hw" && entry.name in globals)) return ordinary
-            return ordinary.filterNot { it.name == entry.name } + entry
+            if (!"main".startsWith(word(caret)) || !canStartEntry()) return ordinary
+            return ordinary.filterNot { it.name == "main" } + Suggestion("main", snippet = Snippet.Main)
         }
         if (word(open) != "{" || binding("std") != null) return ordinary
         if (previous !in listOf("{", ";", "=>") && lastLineSeparator != caret) return ordinary
@@ -209,11 +207,17 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     // A header can include type parameters, a qualified layer name or a default service provider.
     private fun isDeclarationBody(open: Int): Boolean {
         if (open in parameters) return false
-        for (i in open - 1 downTo 0) {
+        var i = open - 1
+        while (i >= 0) {
             if (i in declarationHeads) return true
             when (word(i)) {
-                "{", "}", ";", "fn", "test" -> break
+                "}" -> {
+                    i = enclosingDelimiter(i)
+                    if (i !in effectBraces) break
+                }
+                "{", ";", "fn", "test" -> break
             }
+            i--
         }
         return false
     }

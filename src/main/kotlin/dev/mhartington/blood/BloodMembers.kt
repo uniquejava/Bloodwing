@@ -4,7 +4,6 @@ internal sealed interface Snippet {
     data object EffectKeyword : Snippet
     data object EffectValue : Snippet
     data object Main : Snippet
-    data object HelloWorld : Snippet
 }
 
 internal enum class Output(val beforeMessage: String, val afterMessage: String) : Snippet {

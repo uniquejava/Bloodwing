@@ -15,7 +15,7 @@
 These features work without the Blood toolchain.
 
 - **Code completion** suggests names, types, and members from the current file. It follows chained calls and can fill all required struct fields in one step. It also completes `std` paths, `needs` services, and `fails` error types.
-- **Entry points** work at file scope when the file has no `main` function. Type `main` for an empty body or `hw` for Hello World with the message selected.
+- **Program entry point** — Type `main` at file scope and press Enter or Tab to generate the full signature and start typing in the indented body. This template is available only if the file has no `main` function.
 - **Print statements** send a line to stdout with `sout` (or `p`), omit the newline with `soutn`, or send a line to stderr with `serr`. Accept with Enter or Tab, type the message, then press Tab to finish.
 - **Type hints** show inferred types alongside unannotated `let` bindings.
 - **Syntax highlighting** covers nested string interpolation. The editor also supports folding, comment toggling, and bracket pairing.

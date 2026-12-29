@@ -7,7 +7,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 ### Added
 
 - Download the installable Bloodwing ZIP from GitHub Releases after a version tag passes the build checks.
-- Complete `main` or `hw` at file scope to create an entry point with an empty body or a selected Hello World message. Inside a function, use `sout` (or `p`) to print a line, `soutn` to omit the newline, or `serr` to print a line to stderr.
+- Complete `main` at file scope to create an entry point with an indented body. Inside a function, use `sout` (or `p`) to print a line, `soutn` to omit the newline, or `serr` to print a line to stderr.
 - Complete common `std.` paths and choose services in `needs` or error types in `fails`.
 - Show inferred local variable types after `let` names. Toggle them in **Editor → Inlay Hints → Types → Blood**.
 - Choose **Fill required fields** in an empty struct field position to insert missing required fields in declaration order. Tab moves through their values and skips fields with defaults.

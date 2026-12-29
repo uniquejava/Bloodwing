@@ -50,9 +50,8 @@ pub fn describe(l: Line) -> str {
     "${l.qty} x ${l.sku} ($paid)"
 }
 
-// Select the entire main declaration, including its body, before trying either shortcut.
-// Type main and press Enter for an indented body, or hw and Tab to select Hello World.
-// Press Tab to finish the message, then undo the edit to restore the shop's only entry point.
+// Select the entire main declaration, including its body. Type main and press Enter or Tab.
+// The caret lands in the indented body. Undo the edit to restore the shop's only entry point.
 // To try the README example, replace the first write_out call with sout, accept it and type Items: $count.
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let tea = Line { sku: "tea", qty: 2 }
@@ -159,12 +158,5 @@ test "keep the label and SKU together and send the warning to stderr" {
         print_sku("tea")?
         assert std.sys.Stdio.Capture.stdout_text()? == "SKU: tea\n"
         assert std.sys.Stdio.Capture.stderr_text()? == "Low stock: tea\n"
-    }
-}
-
-test "hw prints Hello World on its own line" {
-    provide { std.sys.Stdio.Capture } {
-        std.sys.Stdio.write_out("Hello World\n")?
-        assert std.sys.Stdio.Capture.stdout_text()? == "Hello World\n"
     }
 }
