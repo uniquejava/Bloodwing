@@ -8,7 +8,7 @@
 
 <p align="center"><a href="https://github.com/uniquejava/Bloodwing/releases/latest">Download</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-![IntelliJ IDEA showing inferred types and print completions in a Blood file](docs/images/bloodwing.png)
+![IntelliJ IDEA showing the green Run button beside main, an Item struct with @derive(std.Show), inferred types and sout completions](docs/images/bloodwing.png)
 
 ## Installation
 

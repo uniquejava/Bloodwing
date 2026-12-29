@@ -8,7 +8,7 @@
 
 <p align="center"><a href="https://github.com/uniquejava/Bloodwing/releases/latest">下载插件</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
 
-![IntelliJ IDEA 在 Blood 文件中显示推断类型和打印语句补全](docs/images/bloodwing.png)
+![IntelliJ IDEA 中 main 左侧的绿色运行按钮、带有 @derive(std.Show) 的 Item 结构体、类型提示和 sout 补全菜单](docs/images/bloodwing.png)
 
 ## 安装
 
