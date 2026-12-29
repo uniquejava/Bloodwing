@@ -4,6 +4,10 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ## [Unreleased]
 
+### Added
+
+- Run a single named Blood test from the green triangle beside `test` in a package source. Use the Run window to see the result, stop the test or rerun it.
+
 ## [0.3.1] - 2026-12-29
 
 ### Added

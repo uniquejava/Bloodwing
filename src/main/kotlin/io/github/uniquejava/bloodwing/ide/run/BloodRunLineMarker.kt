@@ -21,7 +21,11 @@ import io.github.uniquejava.bloodwing.project.bloodSources
 
 class BloodRunLineMarker : RunLineMarkerContributor(), DumbAware {
     override fun getInfo(element: PsiElement): Info? {
-        if (element.node.elementType != BloodTokenTypes.FUNCTION_DECLARATION || element.text !in mainNames) return null
+        when (element.node.elementType) {
+            BloodTokenTypes.FUNCTION_DECLARATION -> if (element.text !in mainNames) return null
+            BloodTokenTypes.KEYWORD -> if (!element.textMatches("test")) return null
+            else -> return null
+        }
         if (element.textOffset !in element.containingFile.runTargets()) return null
         val actions = ExecutorAction.getActions(1)
         for ((index, action) in actions.withIndex()) {
@@ -52,19 +56,23 @@ private class BloodGutterRunAction : RunContextAction(DefaultRunExecutor.getRunE
     }
 }
 
-/** Each gutter action and Current File resolve the same target for a given main name. */
 internal fun PsiFile.runTargets(): Map<Int, BloodRunTarget> {
     val source = virtualFile ?: return emptyMap()
     val parent = source.parent ?: return emptyMap()
     val document = viewProvider.document ?: return emptyMap()
     val analysis = BloodAnalysis.current(document, source.url)
     val mains = analysis.mainDeclarations()
-    if (mains.isEmpty()) return emptyMap()
+    if (mains.isEmpty() && analysis.testNames.isEmpty()) return emptyMap()
 
     // Passing a path runs an isolated script in its leading namespace. Package entries
     // need their qualified name and package directory to see declarations in other files.
     val directory = source.bloodSources()?.packageDir
     return buildMap {
+        if (directory != null) {
+            for ((offset, name) in analysis.testNames) {
+                put(offset, BloodRunTarget(directory.path, name, isTest = true))
+            }
+        }
         for (main in mains) {
             val offset = analysis.offsetOf(analysis.wordAt(main.offset) + 1)
             if (directory != null) {

@@ -24,7 +24,7 @@ internal class BloodConfigurable : BoundConfigurable("Blood") {
             row {
                 checkBox("Keep toolbar selection when running from the gutter")
                     .bindSelected(service<BloodRunSettings>().state::keepToolbarSelection)
-                    .comment("Run a Blood main without changing Current File or the selected run configuration.")
+                    .comment("Run a Blood program or test without changing Current File or the selected run configuration.")
             }
         }
     }

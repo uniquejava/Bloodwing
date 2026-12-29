@@ -37,6 +37,8 @@
 
 安裝 Blood 工具鏈並開啟受信任的專案後，在工具列選擇 **Current File**，按一下 **Run** 即可執行目前的檔案。若要執行特定的進入點，請按一下 `main` 左側的綠色三角形，再選擇 **Run**。你可以在 Run 工具視窗中查看輸出、停止程式或重新執行。
 
+若要執行單一測試，請按一下套件原始碼中 `test` 左側的綠色三角形。試試 [shop_tests.blood](test-project/src/shop_tests.blood) 的「too many is refused」，Run 工具視窗應顯示 `picked=1`。測試改名後，再按一次綠色三角形即可使用新名稱執行。
+
 綠色三角形預設會沿用 IDE 的執行組態設定。若要讓工具列保留 **Current File** 或手動選取的組態，請在 **Settings → Languages & Frameworks → Blood** 勾選 **Keep toolbar selection when running from the gutter**。這個選項適用於目前 IDE 中的所有專案，且只影響 Blood。
 
 開啟[小店範例](test-project/src/shop.blood)試試看。兩種方式都會在套件目錄中執行 `blood run shop.main`。如果套件中的同一份檔案有多個進入點，請按一下目標函式旁的三角形。執行獨立指令稿時，Bloodwing 會將指令稿路徑傳給 `blood run`。

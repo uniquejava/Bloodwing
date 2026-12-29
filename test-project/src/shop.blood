@@ -46,6 +46,8 @@ priv fn units(line: Line) -> str {
     qty.trim()
 }
 
+// Run this test from the gutter. Expect shop.invoice.invoice quantities use the printed label.
+// With Current File selected, the toolbar still runs shop.main.
 test "invoice quantities use the printed label" {
     // Empty the braces, choose Fill required fields and use Tab to move from qty to amount.
     let invoice = Line { qty: " 02 ", amount: 900 }

@@ -8,7 +8,7 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.TokenType
 import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
-import io.github.uniquejava.bloodwing.lang.syntax.isCompleteRawString
+import io.github.uniquejava.bloodwing.lang.syntax.stringValue
 import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes as T
 
 private val sourceKeys = setOf("name", "src", "unloaded", "batches")
@@ -229,36 +229,4 @@ internal fun BloodLexer.readManifestHeader(tag: String): Boolean {
     return tokenType == T.LBRACE
 }
 
-internal fun BloodLexer.manifestString(): String? {
-    if (tokenType == T.STRING) {
-        if (!tokenText.isCompleteRawString()) return null
-        return tokenText.substringAfter('"').substringBeforeLast('"')
-    }
-    if (tokenType != T.STRING_START || !tokenText.startsWith('"')) return null
-    val block = tokenText == "\"\"\""
-    advance()
-    val path = StringBuilder()
-    while (tokenType == T.STRING || tokenType == T.STRING_ESCAPE) {
-        if (tokenType == T.STRING) path.append(tokenText)
-        else path.appendCodePoint(escapeValue(tokenText) ?: return null)
-        advance()
-    }
-    if (tokenType != T.STRING_END) return null
-    return if (block) blockValue(path.toString()) else path.toString()
-}
-
-private fun blockValue(value: String): String {
-    val indent = value.substringAfterLast('\n')
-    return value.substringAfter('\n').substringBeforeLast('\n').lines()
-        .joinToString("\n") { it.removePrefix(indent) }
-}
-
-private fun escapeValue(escape: String): Int? = when (val c = escape[1]) {
-    'x' -> escape.drop(2).toIntOrNull(16)?.takeIf { it < 128 }
-    'u' -> escape.substringAfter('{').dropLast(1).removePrefix("+").toIntOrNull(16)?.takeIf(Character::isValidCodePoint)
-    'n' -> '\n'.code
-    't' -> '\t'.code
-    'r' -> '\r'.code
-    '0' -> 0
-    else -> c.code
-}
+internal fun BloodLexer.manifestString(): String? = stringValue()

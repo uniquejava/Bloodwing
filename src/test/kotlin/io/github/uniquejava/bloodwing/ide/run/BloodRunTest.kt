@@ -17,11 +17,13 @@ import com.intellij.execution.runners.ProgramRunner
 import com.intellij.icons.AllIcons
 import com.intellij.ide.DataManager
 import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.application.runWriteAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.advanced.AdvancedSettings
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.TestActionEvent
@@ -41,6 +43,163 @@ class BloodRunTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         withoutServers(testRootDisposable)
+    }
+
+    fun testSingleTestInMixedFileKeepsCurrentFileForMain() {
+        val manifest = myFixture.addFileToProject("my shop/package.blood", """Package { name: "shop", src: "src" }""")
+        val file = myFixture.addFileToProject("my shop/src/shop tests.blood", """
+            namespace shop
+            pub fn main() {}
+            test "too many is refused" {}
+            test "too many is refused again" {}
+            namespace shop.invoice
+            test "too many is refused" {}
+        """.trimIndent())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertEquals(4, myFixture.findAllGutters().size)
+        assertEquals("shop.main", ExecutorAction.getRunConfigsForCurrentFile(file, true).single().name)
+        for ((offset, name) in listOf(
+            file.text.indexOf("test ") to "shop.too many is refused",
+            file.text.lastIndexOf("test ") to "shop.invoice.too many is refused",
+        )) {
+            val selected = ConfigurationContext(file.findElementAt(offset)!!).configuration!!
+            val config = selected.configuration as BloodRunConfiguration
+            config.checkConfiguration()
+            val command = config.target.commandLine(true, Path.of("blood")) {
+                """{"choices":[{"name":"$name"}],"ok":true}"""
+            }
+            assertEquals(manifest.virtualFile.parent.path, command.workDirectory.path)
+            assertEquals(listOf("test", "--exact", "-k", name), command.parametersList.list)
+        }
+    }
+
+    fun testQuotedTitlesUseTheCompilerSpelling() {
+        myFixture.addFileToProject("titles/package.blood", """Package { name: "titles" }""")
+        val file = myFixture.addFileToProject("titles/spec.blood", """
+            namespace titles.r#type
+            test "say \"hi\" \\ \u{2603} $$ ${'$'}name ${'$'}{value}"(seed: u64) { assert seed == seed }
+            test r#"say "hi""# provide { Clock.Fake } { assert true }
+        """.trimIndent())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertEquals(2, myFixture.findAllGutters().size)
+        assertEmpty(ExecutorAction.getRunConfigsForCurrentFile(file, true))
+        val names = Regex("test ").findAll(file.text).map {
+            val settings = ConfigurationContext(file.findElementAt(it.range.first)!!).configuration!!
+            (settings.configuration as BloodRunConfiguration).target.entry
+        }.toList()
+        assertEquals(listOf("titles.type.say \"hi\" \\ ☃ $ \$name \${value}", "titles.type.say \"hi\""), names)
+    }
+
+    fun testOnlyCompleteTopLevelPackageTestsGetGutters() {
+        myFixture.addFileToProject("pkg/package.blood", """
+            Package { name: "pkg", src: "src", unloaded: ["src/disabled.blood"] }
+        """.trimIndent())
+        for (path in listOf("script.blood", "pkg/outside.blood", "pkg/src/disabled.blood")) {
+            val excluded = myFixture.addFileToProject(path, """namespace pkg test "ignored" {}""")
+            myFixture.configureFromExistingVirtualFile(excluded.virtualFile)
+            assertEmpty(myFixture.findAllGutters())
+        }
+        val file = myFixture.addFileToProject("pkg/src/items.blood", """
+            test "no namespace" {}
+            namespace pkg
+            // test "comment" {}
+            const NOTE: str = r#"test "quoted" {}"#
+            fn outer() { test "nested" {} }
+            test "" {}
+            test "missing body"
+            test "missing closing brace" {
+        """.trimIndent())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertEquals(1, myFixture.findAllGutters().size)
+        val settings = ConfigurationContext(file.findElementAt(0)!!).configuration!!
+        assertEquals("no namespace", (settings.configuration as BloodRunConfiguration).target.entry)
+        assertEmpty(ExecutorAction.getRunConfigsForCurrentFile(file, true))
+
+        val halfTyped = myFixture.addFileToProject("pkg/src/partial.blood", "namespace pkg\ntest \"unfinished")
+        myFixture.configureFromExistingVirtualFile(halfTyped.virtualFile)
+        assertEmpty(myFixture.findAllGutters())
+    }
+
+    fun testSavedTestRefusesAmbiguousOrStaleSelectionsOnRerun() {
+        myFixture.addFileToProject("sample/package.blood", """Package { name: "sample" }""")
+        val file = myFixture.addFileToProject("sample/tests.blood", """
+            namespace sample
+            test "hello" {}
+        """.trimIndent())
+        val keyword = file.findElementAt(file.text.indexOf("test "))!!
+        val selected = ConfigurationContext(keyword).configuration!!
+        val saved = RunManager.getInstance(project).createConfiguration("My test", selected.factory)
+        val xml = Element("configuration")
+        selected.configuration.writeExternal(xml)
+        saved.configuration.readExternal(xml)
+        val target = (saved.configuration as BloodRunConfiguration).target
+        val blood = Path.of("blood")
+        expectException(ExecutionException::class.java) { target.commandLine(false, blood) { error("Untrusted") } }
+        expectException(ExecutionException::class.java) { target.commandLine(true, null) { error("Not installed") } }
+
+        val command = target.commandLine(true, blood) { listing ->
+            assertEquals(listOf("test", "--exact", "-k", "sample.hello", "--list", "--json"), listing.parametersList.list)
+            """{"choices":[{"name":"sample.hello"}],"ok":true}"""
+        }
+        assertEquals(listOf("test", "--exact", "-k", "sample.hello"), command.parametersList.list)
+        for (listing in listOf(
+            """{"choices":[{"name":"other.sample.hello"},{"name":"sample.hello"}],"ok":true}""",
+            // After renaming sample.hello, --exact can still pick the other namespace by suffix.
+            """{"choices":[{"name":"other.sample.hello"}],"ok":true}""",
+            """{"choices":[],"ok":false}""",
+            "invalid output",
+        )) {
+            expectException(ExecutionException::class.java) { target.commandLine(true, blood) { listing } }
+        }
+    }
+
+    fun testTestGutterReusesSavedConfigurationWithTemporaryToolbarSelection() {
+        withRecordedRuns { manager, launched ->
+            toggleKeepToolbarSelection(true)
+            myFixture.addFileToProject("mixed/package.blood", """Package { name: "mixed" }""")
+            val file = myFixture.addFileToProject("mixed/app.blood", """
+                namespace mixed
+                pub fn main() {}
+                test "main" {}
+                <caret>test "go" {}
+            """.trimIndent())
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            val main = ExecutorAction.getRunConfigsForCurrentFile(myFixture.file, true).single()
+            manager.setTemporaryConfiguration(main)
+            manager.selectedConfiguration = main
+            val keyword = myFixture.file.findElementAt(myFixture.caretOffset)!!
+            val saved = ConfigurationContext(keyword).configuration!!
+            saved.name = "My test"
+            manager.addConfiguration(saved)
+            val run = gutterRunAction()
+            repeat(2) {
+                runFromGutter(launched, run)
+                assertSame(saved.configuration, launched.last())
+                assertSame(main, manager.selectedConfiguration)
+            }
+            val sameName = file.findElementAt(file.text.indexOf("test "))!!
+            val test = ConfigurationContext(sameName).configuration!!.configuration as BloodRunConfiguration
+            assertEquals("mixed.main", test.target.entry)
+            assertTrue(test.target.isTest)
+        }
+    }
+
+    fun testInstalledBloodRunsOnlyTheSelectedTestAndRefusesARenamedTarget() {
+        if (findBlood() == null) return
+        myFixture.addFileToProject("my shop/package.blood", """Package { name: "shop" }""")
+        val file = myFixture.addFileToProject("my shop/shop_tests.blood", """
+            namespace shop
+            test "say \"hi\"" { assert false }
+            namespace shop.invoice
+            test "say \"hi\"" { assert true }
+            test "say \"hi\" again" { assert false }
+        """.trimIndent())
+        val keyword = file.findElementAt(file.text.indexOf("test ", file.text.indexOf("namespace shop.invoice")))!!
+        val selected = ConfigurationContext(keyword).configuration!!
+        val output = runOutput(selected)
+        assertTrue(output, "picked=1 " in output && "passed=1 " in output)
+        runWriteAction { VfsUtil.saveText(file.virtualFile, file.text.replace("hi", "bye")) }
+        expectException(ExecutionException::class.java) { runOutput(selected) }
     }
 
     fun testOnlyTopLevelMainGetsARunIcon() {
@@ -277,11 +436,11 @@ class BloodRunTest : BasePlatformTestCase() {
         val file = myFixture.addFileToProject("app.blood", "pub fn main() {}")
         val config = ExecutorAction.getRunConfigsForCurrentFile(file, true).single().configuration as BloodRunConfiguration
         val trust = expectException(ExecutionException::class.java) {
-            config.target.commandLine(trusted = false, executable = Path.of("blood"))
+            config.target.commandLine(trusted = false, executable = Path.of("blood")) { error("Not a test") }
         }
         assertTrue(trust.message.orEmpty().contains("Trust"))
         val missing = expectException(ExecutionException::class.java) {
-            config.target.commandLine(trusted = true, executable = null)
+            config.target.commandLine(trusted = true, executable = null) { error("Not a test") }
         }
         assertTrue(missing.message.orEmpty().contains("PATH"))
     }
@@ -296,7 +455,7 @@ class BloodRunTest : BasePlatformTestCase() {
         val current = ExecutorAction.getRunConfigsForCurrentFile(file, true).single()
         assertEquals("-hello world.blood", current.name)
         current.configuration.checkConfiguration()
-        if (findBlood() != null) assertOutput(current, "Hello from scratch")
+        if (findBlood() != null) assertEquals("Hello from scratch", runOutput(current))
     }
 
     fun testStandaloneScriptCannotLaunchAMainInALaterNamespace() {
@@ -332,10 +491,10 @@ class BloodRunTest : BasePlatformTestCase() {
         val name = file.findElementAt(file.text.lastIndexOf("main()"))!!
         val selected = ConfigurationContext(name).configuration!!
         assertEquals("shop.tool.main", selected.name)
-        if (findBlood() != null) assertOutput(selected, "From another file")
+        if (findBlood() != null) assertEquals("From another file", runOutput(selected))
     }
 
-    private fun assertOutput(settings: RunnerAndConfigurationSettings, expected: String) {
+    private fun runOutput(settings: RunnerAndConfigurationSettings): String {
         settings.configuration.checkConfiguration()
         val executor = DefaultRunExecutor.getRunExecutorInstance()
         val environment = ExecutionEnvironmentBuilder.create(executor, settings).build()
@@ -349,7 +508,7 @@ class BloodRunTest : BasePlatformTestCase() {
         try {
             PlatformTestUtil.waitWithEventsDispatching("blood run did not finish", { process.isProcessTerminated }, 60)
             assertEquals(capture.output.stderr, 0, process.exitCode)
-            assertEquals(expected, capture.output.stdout.trim())
+            return capture.output.stdout.trim()
         } finally {
             if (!process.isProcessTerminated) process.destroyProcess()
         }

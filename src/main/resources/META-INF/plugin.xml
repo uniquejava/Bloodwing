@@ -23,12 +23,13 @@
             <li>Comment toggling, brace matching, auto-closing quotes, indentation and code folding</li>
             <li>A <i>New | Blood File</i> action that fills in the package's namespace</li>
             <li>Run a Blood program from the gutter next to <code>main</code> or the Run toolbar</li>
+            <li>Run a single test from the gutter next to <code>test</code> in a Blood package</li>
             <li>Error highlighting, hover information and navigation through the Blood language server</li>
         </ul>
         <h3>Running programs and using the language server</h3>
         <p>Install the <a href="https://github.com/anomalyco/blood">Blood toolchain</a> and open a trusted project. The plugin
         finds <code>blood</code> on your <code>PATH</code> or in its default install folder. Run uses
-        <code>blood run</code>. In IDEs with language server support, opening a package file also starts
+        <code>blood run</code> for programs and <code>blood test</code> for tests. In IDEs with language server support, opening a package file also starts
         <code>blood lsp</code> automatically.</p>
         <p>Uninstall Blood or Bloodwing 0.1.1 before installing this build. Both register the same file type.</p>
         <p>This plugin isn't affiliated with or endorsed by the authors of Blood.</p>

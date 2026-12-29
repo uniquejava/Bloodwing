@@ -9,6 +9,7 @@ import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
 import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 import io.github.uniquejava.bloodwing.lang.syntax.isCompleteRawString
+import io.github.uniquejava.bloodwing.lang.syntax.stringValue
 
 internal val effectClauses = setOf("needs", "fails")
 private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
@@ -31,6 +32,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val parameterLists = mutableSetOf<Int>()
     val signatures = mutableSetOf<Int>()
     val functionBodies = mutableMapOf<Int, BloodDeclaration>()
+    val testNames = mutableMapOf<Int, String>()
     val sections = mutableMapOf<Int, String>()
 
     init {
@@ -114,7 +116,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     fun startsAt(i: Int, offset: Int) = starts.getOrNull(i) == offset
     fun startsLine(i: Int, offset: Int) = (lineSeparators[i] ?: Int.MAX_VALUE) < offset
 
-    val namespaces = readDeclarations().filterNot { it.kind == Kind.IMPLEMENTATION }.groupBy { it.namespace }
+    val namespaces = readDeclarations(source).filterNot { it.kind == Kind.IMPLEMENTATION }.groupBy { it.namespace }
 
     companion object {
         private data class Revision(val stamp: Long, val file: BloodAnalysis)
@@ -132,10 +134,12 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
 
     private data class Owner(val name: String, val kind: Kind)
 
-    private fun readDeclarations(): List<BloodDeclaration> = buildList {
+    private fun readDeclarations(source: CharSequence): List<BloodDeclaration> = buildList {
         var namespace = ""
         val bodies = ArrayDeque<Int>()
         val owners = mutableMapOf<Int, Owner>()
+        var testBody = -1
+        var testStart = -1
         for (i in words.indices) {
             ProgressManager.checkCanceled()
             val token = word(i)
@@ -150,7 +154,18 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     bodies.clear()
                 }
                 "{" -> bodies.addLast(i)
-                "}" -> bodies.removeLastOrNull()
+                "test" -> if (bodies.isEmpty() && !namespace.startsWith('<')) {
+                    val end = stringEnds[i + 1] ?: continue
+                    testBody = testBodyStart(end + 1) ?: continue
+                    testStart = i
+                }
+                "}" -> if (bodies.removeLastOrNull() == testBody) {
+                    val lexer = BloodLexer()
+                    lexer.start(source, starts[testStart + 1], starts[testBody], 0)
+                    val title = lexer.stringValue(literalHoles = true) ?: continue
+                    if (title.isEmpty() || '\u0000' in title) continue
+                    testNames[starts[testStart]] = if (namespace.isEmpty()) title else "$namespace.$title"
+                }
                 "const" -> if (bodies.isEmpty() && word(i + 2) == ":") {
                     add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, declaredType = typeAt(i + 3)))
                 }
@@ -184,6 +199,21 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 }
             }
         }
+    }
+
+    private fun testBodyStart(from: Int): Int? {
+        var i = from
+        if (word(i) == "(") {
+            val close = forEachTopLevel(i + 1) {}
+            if (word(close) != ")") return null
+            i = close + 1
+        }
+        if (word(i) == "provide" && word(i + 1) == "{") {
+            val close = forEachTopLevel(i + 2) {}
+            if (word(close) != "}") return null
+            i = close + 1
+        }
+        return i.takeIf { word(it) == "{" }
     }
 
     // A default layer path or an effect list can precede the actual body.
