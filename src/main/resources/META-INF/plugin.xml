@@ -5,10 +5,19 @@
     <description><![CDATA[
         <p>Bloodwing adds code completion and editor support for the
         <a href="https://github.com/anomalyco/blood">Blood programming language</a>.
-        Type a dot after a variable to see methods and fields, even without a language server.</p>
+        Type a dot after a variable, an indexed Vec element or a function call to see fields and methods,
+        even without a language server.</p>
+        <h3>Local completion</h3>
+        <ul>
+            <li>Follow fields and calls such as <code>lines[0].sku.trim().len()</code> using types in the current file.</li>
+            <li>See known element, key and value types in Vec, Map and Set method signatures.</li>
+            <li>Inside a struct initializer, type a field prefix to complete one field. At an empty field position,
+            invoke <i>Basic Completion</i> and choose <i>Fill required fields</i>. Press Tab to visit each new value.
+            Existing fields and fields with defaults are skipped.</li>
+        </ul>
         <h3>Features</h3>
         <ul>
-            <li>Local member and name completion based on Blood declarations and common standard library signatures</li>
+            <li>Context-aware suggestions for names, types and declaration keywords</li>
             <li>Syntax highlighting for <code>.blood</code> files, including nested string interpolation</li>
             <li>Colors you can change in <i>Settings | Editor | Color Scheme | Blood</i></li>
             <li>Comment toggling, brace matching, auto-closing quotes, indentation and code folding</li>

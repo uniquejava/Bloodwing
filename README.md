@@ -8,16 +8,38 @@ If you have the original Blood plugin or Bloodwing 0.1.1 installed, uninstall it
 
 In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the built ZIP and restart if prompted. **Installed** should show **Bloodwing** by **uniquejava**. The independent plugin ID is `io.github.uniquejava.bloodwing`. Future updates to the original Blood plugin do not apply to this ID.
 
-Open a `.blood` file and type a dot, or invoke **Code → Code Completion → Basic**. In [the shop example](test-project/src/shop.blood), try `lines.is` inside `first_qty`. Accepting `is_empty` inserts `is_empty()`. Calls with arguments place the caret inside the parentheses. Existing parentheses are reused.
+## Local completion
+
+Open [shop.blood](test-project/src/shop.blood) and type a dot to see members. You can also invoke **Code → Code Completion → Basic**. Try the edits below one at a time and undo each before moving on.
+
+### Follow a value through a call chain
+
+In the test `"completion after a function call"`, delete `.sku.trim().len()` and type a dot after `sample_line(" tea ")`. Choose `sku`, then type `.tr` and accept `trim`. The caret lands after `()`, ready for `.len()`. Each dot uses the type of the preceding result.
 
 | Expression | Example suggestions |
 | --- | --- |
-| `lines.` for `lines: Vec<Line>` | `is_empty()`, `len()`, `push(…)` |
-| `line.` inside `for line in lines` | `sku`, `qty`, `status`, `total()` |
-| `line.sku.` | `clone()`, `trim()`, `starts_with(…)` |
-| `scores.` for `scores: Map<str, u64>` | `insert(…)`, `get_cloned(…)`, `contains(…)` |
+| `lines.` for `lines: Vec<Line>` | `is_empty()`, `len()`, `push(move x: Line)` |
+| `lines[0].` or `first.` after `let first = lines[i]` | `sku`, `qty`, `status`, `total()` |
+| `sample_line(" tea ").sku.trim().` | `len()`, `clone()`, `starts_with(prefix: str)` |
+| `counts.` for `counts: Map<str, u64>` | `insert(move k: str, move v: u64)`, `get_cloned(k: str)` returning `Option<u64>` |
 
-Completion reads the current buffer, including unsaved edits. It uses simple declarations, block scopes, field chains and direct function returns. It suggests names, keywords, structs, functions and common Blood 0.0.26 methods for `Vec`, `Map`, `Set`, `str`, `Option` and `Result`. It skips comments and literal text. Cross-file resolution, generic constraints, complex expressions and full type inference are outside its scope. The compiler remains authoritative.
+In the test `"collection method signatures"`, compare `lines.push` and `counts.insert`. The popup shows known type arguments for `Vec`, `Map` and `Set`. Accepting a method inserts its name and parentheses, reuses existing parentheses and places the caret inside if the method takes arguments.
+
+### Fill a struct
+
+In the test `"fill required fields"`, clear the contents of the first `Shipment { … }` and leave the caret between the braces.
+
+1. Invoke **Basic** with no field name typed and choose **Fill required fields**.
+2. Type `"tea"`, press **Tab**, type `2` and press **Tab** again to finish. You should have `Shipment { sku: "tea", units: 2 }`. The `packed` field keeps its default.
+3. In the second initializer, delete only `units: 1` and repeat the action. The shorthand `sku` stays in place and only `units` is added.
+
+To fill one field, type its prefix and press **Enter** or **Tab** on the suggestion. Bloodwing inserts the field name, a colon and a space, preserving an existing value. Fields with defaults remain available individually. The bulk action disappears once all required fields are present or the initializer uses `..base`.
+
+### Scope
+
+Completion reads the current file, including unsaved edits. It uses block scopes, same-file declarations, explicit return types and common Blood 0.0.26 signatures for `Vec`, `Map`, `Set`, `str`, `Option` and `Result`. In type annotations and common container type arguments it suggests types. After a top-level `pub` or `priv` it suggests declaration keywords.
+
+Bloodwing skips comments and literal text while completing code inside string interpolation. Cross-file resolution, generic constraint solving and full type inference are outside its scope.
 
 ## Features
 
