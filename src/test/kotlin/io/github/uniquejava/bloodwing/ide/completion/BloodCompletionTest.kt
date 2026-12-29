@@ -5,6 +5,7 @@ import com.intellij.codeInsight.hints.declarative.impl.views.TextInlayPresentati
 import com.intellij.codeInsight.lookup.Lookup
 import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl
+import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
 
@@ -717,6 +718,46 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertDoesntContain(names("fn f(std: str) { std.Vec.<caret> }"), "new", "with_capacity")
     }
 
+    fun testAttributeNamesStayAtDeclarations() {
+        assertContainsElements(names("namespace shop\n@<caret>"), "derive", "inline")
+        for (code in listOf(
+            "// @<caret>", "/// @derive(std.<caret>)", "const S = \"@<caret>\"",
+            "const S = r\"@derive(<caret>)\"", "@#1f<caret>", "@<caret>#1f2e",
+            "fn f() { @<caret> }", "const PIN = item@<caret>", "@blood.<caret>",
+        )) {
+            assertDoesntContain(names(code), "derive", "inline", "Copy", "Show")
+        }
+    }
+
+    fun testAttributeEditingPreservesExistingArguments() {
+        for (prefix in listOf("@der<caret>", "@der<caret>ive")) {
+            complete("$prefix(Eq, std.Show)\n$student", "derive", "@derive(<caret>Eq, std.Show)\n$student")
+        }
+        complete("@derive(std.Sh<caret>ow, Eq)\n$student", "Show", "@derive(std.Show<caret>, Eq)\n$student")
+        complete("@in<caret>line\nfn f() {}", "inline", "@inline<caret>\nfn f() {}")
+    }
+
+    fun testAttributeTargetsIgnoreOtherEntriesButKeepTheEditedOne() {
+        val bare = names("@derive(std.Show, <caret>Eq, std.Hash)")
+        assertContainsElements(bare, "Eq", "Copy", "std")
+        assertDoesntContain(bare, "Show", "Hash", "Json")
+        val qualified = names("@derive(Eq, std.<caret>Show, Copy)")
+        assertContainsElements(qualified, "Show", "Json")
+        assertDoesntContain(qualified, "Eq", "Copy", "sys")
+        assertDoesntContain(names("@derive(other.<caret>)"), "Eq", "Show")
+        assertContainsElements(names("@derive(other.Show, <caret>)"), "Show")
+        assertContainsElements(names("@derive(Eq)\nfn f() { std.<caret> }"), "Vec", "sys")
+    }
+
+    fun testAttributeUnfinishedListWhileIndexing() {
+        myFixture.configureByText("main.blood", "@derive(Eq, std.<caret>\n$student")
+        DumbModeTestUtils.runInDumbModeSynchronously(project) {
+            val targets = myFixture.completeBasic().map { it.lookupString }
+            assertContainsElements(targets, "Show", "Hash", "Json")
+            assertDoesntContain(targets, "Eq", "sys", "Student")
+        }
+    }
+
     fun testEffectLists() {
         val header = "service Prices {}\nbundle Shop = { Prices }\nstruct Bad {}\nfn f(x: str) "
         val services = names(header + "needs { <caret> } {}")
@@ -857,6 +898,59 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testAttributePopupAfterMultilineDerive() {
+        val code = "@derive(\n    Eq, // compare\n    std.Show<caret>\n)\nstruct Point { x: u64 }"
+        myFixture.configureByText("main.blood", code)
+        type(", ")
+        val choices = lookup.items.map { it.lookupString }
+        assertContainsElements(choices, "Copy", "Hash")
+        assertDoesntContain(choices, "Eq", "Show")
+        type("Ha\n")
+        myFixture.checkResult(code.replace("<caret>", ", Hash<caret>"))
+    }
+
+    fun testAttributePopupOnTypedParenthesisAndSeparators() {
+        myFixture.configureByText("main.blood", "@derive<caret>")
+        type("(")
+        assertContainsElements(lookup.items.map { it.lookupString }, "Show", "Eq")
+        type("Eq,")
+        assertDoesntContain(lookup.items.map { it.lookupString }, "Eq")
+        type(" ")
+        assertContainsElements(lookup.items.map { it.lookupString }, "Show", "std")
+        type("std.")
+        assertDoesntContain(lookup.items.map { it.lookupString }, "Eq")
+        type("Sh\t")
+        myFixture.checkResult("@derive(Eq, std.Show<caret>)")
+    }
+
+    fun testAttributePopupThroughStdShow() {
+        val code = "namespace shop\n<caret>\nstruct Student { name: str, score: u64 }"
+        for (accept in listOf("\n", "\t")) {
+            myFixture.configureByText("main.blood", code)
+            type("@der$accept")
+            myFixture.checkResult(code.replace("<caret>", "@derive(<caret>)"))
+            val targets = lookup.items.map { it.lookupString }
+            assertContainsElements(targets, "Copy", "Eq", "Show", "std")
+            assertDoesntContain(targets, "fn", "Student", "Json")
+            type("std.")
+            val qualified = lookup.items.map { it.lookupString }
+            assertContainsElements(qualified, "Show", "Eq", "Hash", "Json")
+            assertDoesntContain(qualified, "sys", "Vec", "text")
+            type("Sh$accept")
+            myFixture.checkResult(code.replace("<caret>", "@derive(std.Show<caret>)"))
+        }
+    }
+
+    fun testAttributePopupCompletesInline() {
+        myFixture.configureByText("main.blood", "<caret>\nfn twice(n: u64) -> u64 { n + n }")
+        type("@")
+        assertContainsElements(lookup.items.map { it.lookupString }, "derive", "inline")
+        type("inl")
+        assertEquals(listOf("inline"), lookup.items.map { it.lookupString })
+        type("\t")
+        myFixture.checkResult("@inline<caret>\nfn twice(n: u64) -> u64 { n + n }")
+    }
+
     fun testOpeningBraceOffersRequiredFieldsAndTabVisitsTheirValues() {
         TemplateManagerImpl.setTemplateTesting(testRootDisposable)
         val code = "struct Student { name: str, score: u64, active: bool = true }\nfn f() { let stu = Student<caret> }"

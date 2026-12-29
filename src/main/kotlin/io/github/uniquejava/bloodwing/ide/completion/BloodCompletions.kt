@@ -10,6 +10,7 @@ import io.github.uniquejava.bloodwing.lang.std.BloodStd
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 
 internal sealed interface Snippet {
+    data object Attribute : Snippet
     data object Variant : Snippet
     data object EffectKeyword : Snippet
     data object EffectValue : Snippet
@@ -42,7 +43,7 @@ private val outputs = listOf(
 internal class BloodCompletions(
     private val file: BloodAnalysis,
     siblingDeclarations: (namespace: String) -> List<BloodDeclaration>,
-    start: Int,
+    private val start: Int,
 ) {
     private val caret = file.wordAt(start)
     private val editedWord = if (file.startsAt(caret, start)) caret else -1
@@ -60,9 +61,21 @@ internal class BloodCompletions(
     private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
     fun suggestions(hasPrefix: Boolean, autoPopup: Boolean): List<Suggestion> {
+        // The lexer keeps @ and the attribute name together. IDEA replaces only the name.
+        val attribute = word(caret - 1)
+        if (attribute.startsWith("@") && file.startsAt(caret - 1, start - 1)) {
+            if (attribute.startsWith("@#") || '.' in attribute || !startsItem(caret - 1)) return emptyList()
+            return listOf(
+                Suggestion("derive", "attribute", "…", snippet = Snippet.Attribute),
+                Suggestion("inline", "attribute", snippet = Snippet.Attribute),
+            )
+        }
+        val open = file.enclosingDelimiter(caret)
+        if (word(open) == "(" && word(open - 1) == "@derive" && startsItem(open - 1)) {
+            return deriveTargets(open)
+        }
         scope.scanBindings()
         val types = scope.namespace.types
-        val open = file.enclosingDelimiter(caret)
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
         if (word(caret - 1) == ".") return dotChoices(open, clause)
         if (clause != null) return listOf(Suggestion("std", "namespace")) + effects(clause)
@@ -74,7 +87,7 @@ internal class BloodCompletions(
         if (autoPopup && !hasPrefix) {
             return if (previous == "{") initializerFields(allowFill = true).orEmpty() else emptyList()
         }
-        if (isVisibilityModifier(caret - 1)) {
+        if ((previous == "priv" || previous == "pub") && startsItem(caret - 1)) {
             return listOf(
                 "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",
                 "linear", "extern", "shareable", "impl",
@@ -107,6 +120,22 @@ internal class BloodCompletions(
         return ordinary + outputs.filter { output ->
             output.name.startsWith(word(caret)) && names.none { it.name == output.name }
         }
+    }
+
+    private fun deriveTargets(open: Int): List<Suggestion> {
+        val qualified = word(caret - 1) == "."
+        val entry = if (qualified) caret - 2 else caret
+        if (qualified && word(entry) != "std") return emptyList()
+        if (entry != open + 1 && word(entry - 1) != ",") return emptyList()
+        val used = mutableSetOf<String>()
+        file.forEachTopLevel(open + 1) { i ->
+            if (i == entry || (i != open + 1 && word(i - 1) != ",")) return@forEachTopLevel
+            if (word(i + 1) != ".") used.add(word(i))
+            else if (word(i) == "std") used.add(word(i + 2))
+        }
+        val names = if (qualified) BloodStd.stdDerives else BloodStd.preludeDerives
+        val choices = names.filterNot { it in used }.map { Suggestion(it, snippet = Snippet.Attribute) }
+        return if (qualified) choices else choices + Suggestion("std", "namespace", snippet = Snippet.Attribute)
     }
 
     private fun dotChoices(open: Int, clause: String?): List<Suggestion> {
@@ -181,11 +210,10 @@ internal class BloodCompletions(
         return word(close) == "}" && word(close + 1) in listOf("{", "fails", "requires", "ensures", ";")
     }
 
-    private fun isVisibilityModifier(i: Int): Boolean {
-        if (word(i) != "priv" && word(i) != "pub") return false
+    private fun startsItem(i: Int): Boolean {
         val previous = word(i - 1)
-        val startsItem = i == 0 || i in file.lineSeparators || previous in listOf("}", ";", ")") || previous.startsWith("@")
-        return startsItem && file.enclosingDelimiter(caret) < 0
+        val boundary = i == 0 || i in file.lineSeparators || previous in listOf("}", ";", ")") || previous.startsWith("@")
+        return boundary && file.enclosingDelimiter(i) < 0
     }
 
     private fun expectsType(): Boolean {

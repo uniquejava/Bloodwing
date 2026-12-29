@@ -6,6 +6,9 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
 internal object BloodStd {
     private const val IO = "fails { std.sys.IoError }"
 
+    val preludeDerives = listOf("Copy", "Eq", "Ord", "Hash", "Default", "Show")
+    val stdDerives = preludeDerives + "Json"
+
     val services = listOf(
         "std.sys.Stdio", "std.sys.Fs", "std.sys.Env", "std.sys.Clock", "std.sys.Process", "std.sys.Random",
         "std.sys.Net", "std.sys.Dns", "std.sys.Tty", "std.sys.Poll", "std.sys.Signals", "std.sys.Threads",

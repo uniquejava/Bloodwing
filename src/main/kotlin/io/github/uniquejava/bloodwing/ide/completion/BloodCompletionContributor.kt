@@ -13,10 +13,12 @@ import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.codeInsight.template.Template
 import com.intellij.codeInsight.template.TemplateManager
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.ex.EditorEx
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiFile
 import com.intellij.psi.TokenType
+import com.intellij.util.text.CharArrayUtil
 import io.github.uniquejava.bloodwing.editor.bloodIndent
 import io.github.uniquejava.bloodwing.index.siblingDeclarations
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
@@ -54,6 +56,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
             matches.restartCompletionOnAnyPrefixChange()
         }
         for (item in items) {
+            val replaceName = item.snippet == Snippet.Variant || item.snippet == Snippet.Attribute
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
             if (item.snippet == Snippet.Main) {
@@ -106,11 +109,11 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                     if (context.completionChar == ':') context.setAddCompletionChar(false)
                     insertFieldSeparator(context)
                 }
-            } else if (item.args != null || item.snippet == Snippet.Variant) {
+            } else if (item.args != null || replaceName) {
                 if (item.args != null) element = element.withTailText("(${item.args})", true)
                 element = element.withInsertHandler { context, _ ->
                     val end = context.tailOffset
-                    if (item.snippet == Snippet.Variant) {
+                    if (replaceName) {
                         // Enter can leave the rest of the name before existing arguments.
                         val source = context.document.charsSequence
                         var suffix = end
@@ -129,7 +132,9 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                     val empty = context.document.charsSequence.getOrNull(open + 1) == ')'
                     val enterArguments = item.args.isNotEmpty() || !empty
                     context.editor.caretModel.moveToOffset(open + if (enterArguments) 1 else 2)
-                    if (enterArguments) {
+                    if (item.snippet == Snippet.Attribute) {
+                        AutoPopupController.getInstance(context.project).scheduleAutoPopup(context.editor)
+                    } else if (enterArguments) {
                         AutoPopupController.getInstance(context.project).autoPopupParameterInfo(context.editor, null)
                     }
                 }
@@ -205,17 +210,38 @@ class BloodAutoPopupHandler : TypedHandlerDelegate() {
 
     override fun checkAutoPopup(charTyped: Char, project: Project, editor: Editor, file: PsiFile): Result {
         if (file !is BloodFile) return Result.CONTINUE
-        if (charTyped != '.') {
-            if (charTyped != ' ' && charTyped != '{') return Result.CONTINUE
+        if (charTyped != '.' && charTyped != '@') {
+            if (charTyped !in " {(,") return Result.CONTINUE
             val end = editor.caretModel.offset
             val doc = editor.document
             val start = doc.getLineStartOffset(doc.getLineNumber(end))
             val prefix = doc.charsSequence.subSequence(start, end)
-            if (charTyped == '{') {
-                if (prefix.trimEnd().lastOrNull()?.isNamePart() != true) return Result.CONTINUE
-            } else if (!effectPrefix.containsMatchIn(prefix)) return Result.CONTINUE
+            val trigger = when (charTyped) {
+                '{' -> prefix.trimEnd().lastOrNull()?.isNamePart() == true
+                '(' -> prefix.trimEnd().endsWith("@derive")
+                ',' -> inDeriveList(editor, end)
+                else -> effectPrefix.containsMatchIn(prefix) || inDeriveList(editor, end, afterSeparator = true)
+            }
+            if (!trigger) return Result.CONTINUE
         }
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
         return Result.STOP
+    }
+
+    // A derive list may span lines. Use the editor's tokens without analysing the file on every space.
+    private fun inDeriveList(editor: Editor, end: Int, afterSeparator: Boolean = false): Boolean {
+        val text = editor.document.charsSequence
+        val last = CharArrayUtil.shiftBackward(text, end - 1, " \t\r\n")
+        if (last < 0 || (afterSeparator && text[last] !in "(,")) return false
+        val token = (editor as? EditorEx)?.highlighter?.createIterator(last) ?: return false
+        while (!token.atEnd()) {
+            when (token.tokenType) {
+                BloodTokenTypes.LPAREN -> return text.subSequence(0, token.start).trimEnd().endsWith("@derive")
+                TokenType.WHITE_SPACE, in BloodTokenTypes.COMMENTS, BloodTokenTypes.COMMA, BloodTokenTypes.DOT,
+                BloodTokenTypes.IDENTIFIER, BloodTokenTypes.TYPE_NAME, BloodTokenTypes.CONSTANT -> token.retreat()
+                else -> return false
+            }
+        }
+        return false
     }
 }

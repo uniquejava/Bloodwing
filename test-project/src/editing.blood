@@ -64,3 +64,13 @@ test "local variable type hints" {
     let count = counts.remove(name)
     assert count == .Some(3)
 }
+
+// 13. Replace the attribute line with `@der` and press Enter. The caret moves inside @derive().
+//     Type `std.Sh` and press Tab to select Show. After a comma, Eq is available but Show is gone.
+@derive(std.Show)
+struct Student { name: str, score: u64 }
+
+test "show a student" {
+    let student = Student { name: "Ada", score: 98 }
+    assert std.text.show(student).contains("Ada")
+}
