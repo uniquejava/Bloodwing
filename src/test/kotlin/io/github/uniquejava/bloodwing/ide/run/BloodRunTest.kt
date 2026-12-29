@@ -1,21 +1,30 @@
 package io.github.uniquejava.bloodwing.ide.run
 
+import com.intellij.execution.ExecutionException
 import com.intellij.execution.RunManager
 import com.intellij.execution.RunnerAndConfigurationSettings
 import com.intellij.execution.actions.ConfigurationContext
 import com.intellij.execution.actions.ExecutorAction
+import com.intellij.execution.actions.RunCurrentFileExecutorAction
+import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.process.CapturingProcessAdapter
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.execution.runners.ProgramRunner
 import com.intellij.icons.AllIcons
+import com.intellij.ide.DataManager
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.IdeaTestFixtureFactory
 import io.github.uniquejava.bloodwing.ide.completion.withoutServers
 import io.github.uniquejava.bloodwing.toolchain.findBlood
 import org.jdom.Element
+import org.junit.Assert.assertThrows as expectException
+import java.nio.file.Path
 
 class BloodRunTest : BasePlatformTestCase() {
     override fun createTempDirTestFixture() = IdeaTestFixtureFactory.getFixtureFactory().createTempDirTestFixture()
@@ -37,6 +46,25 @@ class BloodRunTest : BasePlatformTestCase() {
 
         assertEquals(listOf(AllIcons.RunConfigurations.TestState.Run), myFixture.findGuttersAtCaret().map { it.icon })
         assertEquals(1, myFixture.findAllGutters().size)
+    }
+
+    fun testEscapedMainWorksInBothPlaces() {
+        val file = myFixture.configureByText("hello.blood", "#!/usr/bin/env blood\nnamespace hello\npub fn <caret>r#main() {}")
+        assertEquals(listOf(AllIcons.RunConfigurations.TestState.Run), myFixture.findGuttersAtCaret().map { it.icon })
+        assertEquals("hello.blood", ExecutorAction.getRunConfigsForCurrentFile(file, true).single().name)
+    }
+
+    fun testRunActionsAreEnabledInTheEditor() {
+        myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
+        val context = DataManager.getInstance().getDataContext(myFixture.editor.contentComponent)
+        fun enabled(action: AnAction): Boolean {
+            val event = TestActionEvent.createTestEvent(action, context)
+            action.update(event)
+            return event.presentation.isEnabledAndVisible
+        }
+        val gutter = myFixture.findGuttersAtCaret().single() as GutterIconRenderer
+        assertTrue(gutter.popupMenuActions!!.getChildren(null).any(::enabled))
+        assertTrue(enabled(RunCurrentFileExecutorAction(DefaultRunExecutor.getRunExecutorInstance())))
     }
 
     fun testInvalidEntrySignaturesHaveNoRunIcon() {
@@ -88,13 +116,41 @@ class BloodRunTest : BasePlatformTestCase() {
         current.configuration.writeExternal(persisted)
         val saved = manager.createConfiguration("My shop", current.factory)
         saved.configuration.readExternal(persisted)
+        (saved.configuration as BloodRunConfiguration).isShowConsoleOnStdOut = true
         manager.addConfiguration(saved)
         try {
             val name = myFixture.file.findElementAt(myFixture.caretOffset)!!
             assertSame(saved, ConfigurationContext(name).findExisting())
+            val rerun = ExecutorAction.getRunConfigsForCurrentFile(myFixture.file, true).single()
+            assertEquals("My shop", rerun.name)
+            assertTrue((rerun.configuration as BloodRunConfiguration).isShowConsoleOnStdOut)
+            assertEquals(listOf(saved), manager.getConfigurationSettingsList(current.type))
         } finally {
             manager.removeConfiguration(saved)
         }
+    }
+
+    fun testIncompleteSettingsAndCliFlagsAreRejected() {
+        val file = myFixture.addFileToProject("check.blood", "fn main() {}")
+        val config = ExecutorAction.getRunConfigsForCurrentFile(file, true).single().configuration as BloodRunConfiguration
+        val script = config.target
+        for (invalid in listOf(script.copy(directory = ""), script.copy(entry = ""), script.copy(entry = "--help"))) {
+            config.target = invalid
+            expectException(RuntimeConfigurationError::class.java) { config.checkConfiguration() }
+        }
+    }
+
+    fun testCommandRequiresTrustAndToolchain() {
+        val file = myFixture.addFileToProject("app.blood", "pub fn main() {}")
+        val config = ExecutorAction.getRunConfigsForCurrentFile(file, true).single().configuration as BloodRunConfiguration
+        val trust = expectException(ExecutionException::class.java) {
+            config.target.commandLine(trusted = false, executable = Path.of("blood"))
+        }
+        assertTrue(trust.message.orEmpty().contains("Trust"))
+        val missing = expectException(ExecutionException::class.java) {
+            config.target.commandLine(trusted = true, executable = null)
+        }
+        assertTrue(missing.message.orEmpty().contains("PATH"))
     }
 
     fun testRunStandaloneScriptFromToolbar() {

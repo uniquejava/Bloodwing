@@ -1,5 +1,6 @@
 package io.github.uniquejava.bloodwing.ide.run
 
+import com.intellij.execution.RunnerAndConfigurationSettings
 import com.intellij.execution.actions.ConfigurationContext
 import com.intellij.execution.actions.LazyRunConfigurationProducer
 import com.intellij.execution.configurations.ConfigurationTypeUtil
@@ -12,27 +13,36 @@ class BloodRunConfigurationProducer : LazyRunConfigurationProducer<BloodRunConfi
     override fun getConfigurationFactory() =
         ConfigurationTypeUtil.findConfigurationType(BloodRunConfigurationType::class.java)
 
+    // Current File requests a fresh configuration on each run. Copy matching settings
+    // so the IDE can tag the per-file run without changing the user's saved configuration.
+    override fun cloneTemplateConfiguration(context: ConfigurationContext): RunnerAndConfigurationSettings {
+        if (context.psiLocation is BloodFile) {
+            val saved = findExistingConfiguration(context)
+            if (saved != null) return context.runManager.createConfiguration(saved.configuration.clone(), configurationFactory)
+        }
+        return super.cloneTemplateConfiguration(context)
+    }
+
     override fun setupConfigurationFromContext(
         configuration: BloodRunConfiguration,
         context: ConfigurationContext,
         sourceElement: Ref<PsiElement>,
     ): Boolean {
         val target = target(context) ?: return false
-        configuration.directory = target.directory
-        configuration.entry = target.entry
-        configuration.setGeneratedName()
+        if (configuration.target != target || configuration.name.isBlank()) {
+            configuration.target = target
+            configuration.setGeneratedName()
+        }
         return true
     }
 
-    override fun isConfigurationFromContext(configuration: BloodRunConfiguration, context: ConfigurationContext): Boolean {
-        val target = target(context) ?: return false
-        return configuration.directory == target.directory && configuration.entry == target.entry
-    }
+    override fun isConfigurationFromContext(configuration: BloodRunConfiguration, context: ConfigurationContext) =
+        configuration.target == target(context)
 
     private fun target(context: ConfigurationContext): BloodRunTarget? {
         val location = context.psiLocation ?: return null
         val file = location.containingFile as? BloodFile ?: return null
         val targets = file.runTargets()
-        return targets.singleOrNull() ?: targets.singleOrNull { it.offset == location.textOffset }
+        return targets.values.singleOrNull() ?: targets[location.textOffset]
     }
 }

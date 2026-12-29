@@ -36,31 +36,37 @@ class BloodRunOptions : LocatableRunConfigurationOptions() {
     var entry by string()
 }
 
+internal data class BloodRunTarget(val directory: String, val entry: String) {
+    fun commandLine(trusted: Boolean, executable: Path?): GeneralCommandLine {
+        if (!trusted) throw ExecutionException("Trust the project to run Blood.")
+        if (executable == null) throw ExecutionException("Install the Blood toolchain or add blood to PATH.")
+        return GeneralCommandLine(executable.toString(), "run", entry).withWorkingDirectory(Path.of(directory))
+    }
+}
+
 class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
     LocatableConfigurationBase<BloodRunOptions>(project, factory, "") {
     override fun getOptions() = super.getOptions() as BloodRunOptions
 
-    var directory: String
-        get() = options.directory.orEmpty()
-        set(value) { options.directory = value }
+    internal var target: BloodRunTarget
+        get() = BloodRunTarget(options.directory.orEmpty(), options.entry.orEmpty())
+        set(value) {
+            options.directory = value.directory
+            options.entry = value.entry
+        }
 
-    var entry: String
-        get() = options.entry.orEmpty()
-        set(value) { options.entry = value }
-
-    override fun suggestedName() = entry.substringAfterLast('/')
+    override fun suggestedName() = target.entry.substringAfterLast('/')
     override fun getConfigurationEditor(): SettingsEditor<BloodRunConfiguration> = BloodRunEditor()
 
     override fun checkConfiguration() {
+        val (directory, entry) = target
         if (directory.isBlank()) throw RuntimeConfigurationError("Specify the working directory.")
         if (entry.isBlank() || entry.startsWith('-')) throw RuntimeConfigurationError("Specify a Blood entry or script.")
     }
 
     override fun getState(executor: Executor, environment: ExecutionEnvironment) = object : CommandLineState(environment) {
         override fun startProcess(): ProcessHandler {
-            if (!TrustedProjects.isProjectTrusted(project)) throw ExecutionException("Trust the project to run Blood.")
-            val blood = findBlood() ?: throw ExecutionException("Install the Blood toolchain or add blood to PATH.")
-            val command = GeneralCommandLine(blood.toString(), "run", entry).withWorkingDirectory(Path.of(directory))
+            val command = target.commandLine(TrustedProjects.isProjectTrusted(project), findBlood())
             return ProcessHandlerFactory.getInstance().createColoredProcessHandler(command).also {
                 ProcessTerminatedListener.attach(it)
             }
@@ -78,12 +84,11 @@ private class BloodRunEditor : SettingsEditor<BloodRunConfiguration>() {
         .panel
 
     override fun resetEditorFrom(configuration: BloodRunConfiguration) {
-        directory.text = configuration.directory
-        entry.text = configuration.entry
+        directory.text = configuration.target.directory
+        entry.text = configuration.target.entry
     }
 
     override fun applyEditorTo(configuration: BloodRunConfiguration) {
-        configuration.directory = directory.text
-        configuration.entry = entry.text
+        configuration.target = BloodRunTarget(directory.text, entry.text)
     }
 }
