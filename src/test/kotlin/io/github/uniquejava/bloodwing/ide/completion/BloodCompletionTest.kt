@@ -32,6 +32,38 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertTypeChoices("struct Row { pub name: <caret> }")
     }
 
+    fun testDeclarationNamesAfterMultilineTypes() {
+        val type = "scores: Map<str, Vec<u64>> // by name\n    "
+        assertEquals(setOf("mut", "move"), names("fn f(${type}<caret>) {}"))
+        assertEquals(setOf("pub", "priv"), names("struct Row { ${type}<caret> }"))
+        assertTypeChoices("fn f(scores: Map<Vec<str>, <caret>>) {}")
+        assertTypeChoices("struct Row { grades: Map<str, <caret>> }")
+    }
+
+    fun testDeclarationModifiersDoNotReplaceTypeArguments() {
+        assertTypeChoices("fn f(scores: Pair<str, <caret>>) {}")
+        assertTypeChoices("struct Row<T> { value: <caret> }")
+        assertTypeChoices("struct Row { scores: Pair<str, <caret>> }")
+        assertTypeChoices("fn f() { for score: <caret> in scores {} }")
+        assertTypeChoices("fn f() { loop (score: <caret> = 0) {} }")
+    }
+
+    fun testDeclarationDefaultsAndArgumentsKeepExpressionChoices() {
+        for (position in listOf(
+            "struct Row { score: u64 = <caret> }",
+            "fn f(score: u64 = <caret>) {}",
+            "fn f(score: u64 = move <caret>) {}",
+            "fn f(score: u64 = pick(1, <caret>)) {}",
+            "fn f() { let score = <caret> }",
+            "fn f() { for score in <caret> {} }",
+            "fn f() { loop (score = <caret>) {} }",
+            "fn f() { let pair = (1, <caret>) }",
+        )) {
+            val items = names("fn index_scores() {}\n" + position)
+            assertTrue(position, "index_scores" in items)
+        }
+    }
+
     fun testTypeNamesFromDeclarationsOnly() {
         val items = names(
             "type Score = u64\n// struct Fake {}\nfn f() { let type = \"enum Hidden {}\"\nlet x: <caret> }\n" + student
@@ -83,7 +115,8 @@ class BloodCompletionTest : BasePlatformTestCase() {
             complete("$modifier st<caret> Record {}", "struct", "$modifier struct<caret> Record {}")
         }
         assertContainsElements(names("fn f(pub: str) { pub <caret> }"), "pub", "str", "return")
-        assertContainsElements(names("struct Row { pub <caret> }"), "str", "u64")
+        assertEquals(setOf("pub", "priv"), names("struct Row { <caret> }"))
+        assertEmpty(names("struct Row { pub <caret> }"))
         assertContainsElements(names("const X: u64 = pick(pub <caret>)"), "str", "u64")
         assertContainsElements(names("const X: u64 = pub <caret>"), "str", "u64")
     }
@@ -250,7 +283,6 @@ class BloodCompletionTest : BasePlatformTestCase() {
 
     fun testOnlyKnownInitializersNarrowCompletion() {
         for (code in listOf(
-            "struct Student { <caret> }",
             student + "fn f() -> Student { <caret> }",
             student + "fn f() { other.Student { <caret> } }",
             student + "fn f() { Unknown { <caret> } }",
@@ -921,6 +953,42 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testTypingBindingNamesDoesNotOpenCompletion() {
+        for (position in listOf(
+            "fn f() { let <caret>",
+            "fn f() { let // result\n    <caret>: u64 = score() }",
+            "fn f() { let (name, <caret>) = pair }",
+            "fn f() { for <caret> in scores {} }",
+            "fn f() { loop (i = 0, <caret> = 1) {} }",
+            "const <caret>: u64 = 0",
+        )) {
+            myFixture.configureByText("main.blood", "fn score() -> u64 { 1 }\n" + position)
+            type("sc")
+            assertNull(position, lookup)
+        }
+    }
+
+    fun testTypingParameterNamesDoesNotOpenCompletion() {
+        for (position in listOf(
+            "fn f(<caret>",
+            "fn f(x: u64, <caret>: u64) {}",
+            "fn Student.set(mut self: Student, move <caret>) {}",
+            "fn f<T>(x: T\n    mut <caret>) {}",
+        )) {
+            myFixture.configureByText("main.blood", "fn score() {}\n" + position)
+            type("sc")
+            assertNull(position, lookup)
+        }
+    }
+
+    fun testTypingStructFieldNameDoesNotOpenCompletion() {
+        val code = "priv struct Student { name: str, grade: Grade, <caret> }\n" +
+            "priv fn index_scores() {}\npriv fn into_scores() {}"
+        myFixture.configureByText("main.blood", code)
+        type("sc")
+        assertNull(lookup)
+    }
+
     fun testAttributePopupAfterCommentBeforeArguments() {
         myFixture.configureByText("main.blood", "@derive // display\n<caret>")
         type("(")

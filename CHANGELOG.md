@@ -16,6 +16,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
+- Typing a struct field, function parameter or variable name no longer brings up unrelated functions and keywords. Completion still offers applicable modifiers, types after `:` and values after `=`.
 - Typing `{` after a known struct name in an initializer now opens completion with **Fill required fields** selected when required fields are missing. Press Tab to accept or type a field name to complete it individually.
 - Local builds and the shared IDEA run configuration now use the plugin version from `gradle.properties`.
 

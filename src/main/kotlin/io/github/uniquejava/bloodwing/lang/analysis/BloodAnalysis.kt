@@ -28,6 +28,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val callOpens = mutableSetOf<Int>()
     val declarationHeads = mutableSetOf<Int>()
     val declarationColons = mutableSetOf<Int>()
+    val parameterLists = mutableSetOf<Int>()
     val signatures = mutableSetOf<Int>()
     val functionBodies = mutableMapOf<Int, BloodDeclaration>()
     val sections = mutableMapOf<Int, String>()
@@ -205,6 +206,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val generic = word(nameIndex + 1) == "<"
         val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
         if (word(open) != "(") return null
+        parameterLists.add(open)
         val args = bindings(open + 1, parameters = true)
         var j = forEachTopLevel(open + 1) {}
         if (word(j) != ")") return null
@@ -263,7 +265,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         append('}')
     }
 
-    private fun declaredTypeEnd(from: Int): Int {
+    fun declaredTypeEnd(from: Int): Int {
         var i = from
         while (true) {
             if (word(i) == "view") i++

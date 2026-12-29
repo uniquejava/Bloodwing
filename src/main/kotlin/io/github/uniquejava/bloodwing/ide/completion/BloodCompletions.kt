@@ -72,6 +72,7 @@ internal class BloodCompletions(
         ) {
             deriveTargets(open)?.let { return it }
         }
+        if (previous == "let" || previous == "for" || previous == "const") return emptyList()
         scope.scanBindings()
         val types = scope.namespace.types
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
@@ -94,6 +95,7 @@ internal class BloodCompletions(
             val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + containerArity.keys
             return types.values.map { it.suggestion() } + (builtins - types.keys).map { Suggestion(it) }
         }
+        declarationModifiers(open, previous)?.let { return it }
         initializerFields(allowFill = !hasPrefix)?.let { return it }
         val names = (scope.values() + scope.namespace.globals.values).map { it.suggestion() } +
             types.values.map { it.suggestion() }
@@ -237,6 +239,30 @@ internal class BloodCompletions(
         return i == 0 || i in file.lineSeparators || previous in listOf("{", "}", ";", ")") || previous.startsWith("@")
     }
 
+    private fun declarationModifiers(open: Int, previous: String): List<Suggestion>? {
+        val modifiers = when {
+            word(open) == "(" && word(open - 1) in listOf("let", "for", "loop") -> emptyList()
+            open in file.parameterLists -> listOf("mut", "move")
+            declarationKeyword(open) == "struct" -> listOf("pub", "priv")
+            else -> return null
+        }
+        // In a default value, "move" can introduce an expression instead of a parameter.
+        val first = if (previous in modifiers) caret - 1 else caret
+        val before = word(first - 1)
+        val newline = if (first == caret) startsLine else first in file.lineSeparators
+        if (first != open + 1 && before != "," && !newline && !before.startsWith("@") &&
+            !followsGenericType(open, first)
+        ) return null
+        return if (first == caret) modifiers.map { Suggestion(it) } else emptyList()
+    }
+
+    private fun followsGenericType(open: Int, end: Int): Boolean {
+        // A closing '>' is also a comparison operator, so the lexer can't mark it as a line end.
+        if (word(end - 1) != ">") return false
+        val colon = file.declarationColons.lastOrNull { it in (open + 1) until end } ?: return false
+        return file.declaredTypeEnd(colon + 1) == end
+    }
+
     private fun expectsType(): Boolean {
         val before = if (word(caret - 1) == "view") caret - 2 else caret - 1
         if (startsAnnotation(before)) return true
@@ -250,15 +276,18 @@ internal class BloodCompletions(
     private fun startsAnnotation(i: Int): Boolean {
         if (word(i) == "->") return true
         if (word(i) != ":") return false
-        if (i in file.declarationColons || word(i - 2) == "let" || word(i - 2) == "const") return true
-        return word(i - 1) == ")" && word(file.enclosingDelimiter(i - 1) - 1) == "let"
+        if (i in file.declarationColons || word(i - 2) in listOf("let", "for", "const")) return true
+        if (word(i - 1) == ")") return word(file.enclosingDelimiter(i - 1) - 1) in listOf("let", "for")
+        // Generic structs aren't indexed for field lookup, but their fields still declare types.
+        val open = file.enclosingDelimiter(i)
+        return (word(open) == "(" && word(open - 1) == "loop") || declarationKeyword(open) == "struct"
     }
 
     private fun isContainer(i: Int, argument: Int): Boolean {
         val name = word(i)
-        if ((containerArity[name] ?: 0) < argument) return false
-        // A binding called Vec can be compared as a value, but cannot shadow a type annotation.
+        // In an explicit annotation even an unknown Pair<A, B> contains type arguments.
         if (startsAnnotation(i - 1)) return true
+        if ((containerArity[name] ?: 0) < argument) return false
         if (word(i - 1) == ".") return word(i - 2) == "std" && scope.binding("std") == null
         return scope.binding(name) == null && name !in scope.namespace.globals
     }

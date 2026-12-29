@@ -70,7 +70,13 @@ test "local variable type hints" {
 @derive(std.Show)
 struct Student { name: str, score: u64 }
 
+// 14. Retype score in the struct above, the parameter below and the let binding.
+//     Typing sc should stay quiet. After = it offers scaled_score, and after student. it offers score.
+priv fn scaled_score(score: u64) -> u64 { clamp(double(score)) }
+
 test "show a student" {
     let student = Student { name: "Ada", score: 98 }
+    let score = scaled_score(student.score)
+    assert score == 100
     assert std.text.show(student).contains("Ada")
 }
