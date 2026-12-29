@@ -95,5 +95,13 @@ tasks.runIde {
 
 tasks.test {
     // Optional: point at a checkout of anomalyco/blood to lex every .blood file in it.
-    environment("BLOOD_CORPUS", providers.environmentVariable("BLOOD_CORPUS").getOrElse(""))
+    val corpus = providers.environmentVariable("BLOOD_CORPUS").getOrElse("")
+    environment("BLOOD_CORPUS", corpus)
+    inputs.property("bloodCorpus", corpus)
+    if (corpus.isNotEmpty()) {
+        inputs.files(fileTree(corpus) { include("**/*.blood") })
+            .withPropertyName("bloodCorpusFiles")
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .ignoreEmptyDirectories()
+    }
 }
