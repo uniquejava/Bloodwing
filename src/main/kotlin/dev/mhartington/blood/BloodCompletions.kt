@@ -179,18 +179,17 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         else -> 0
     }
 
-    /** Visit direct children and return the closing delimiter or the point where scanning stopped. */
-    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit): Int {
+    /** Visit only direct children, including in incomplete lists and nested field defaults. */
+    private inline fun forEachTopLevel(from: Int, visit: (Int) -> Unit) {
         var depth = 0
         for (i in from until words.size) {
             val change = nestingChange(i)
             if (depth == 0) {
-                if (change < 0 || word(i) == "fn" || word(i) == ";") return i
+                if (change < 0 || word(i) == "fn" || word(i) == ";") return
                 visit(i)
             }
             depth += change
         }
-        return words.size
     }
 
     private fun enclosingDelimiter(end: Int = caret): Int {
@@ -238,7 +237,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         while (word(root - 1) == ".") root -= 2
         var type = if (word(root) == "]") {
             val open = enclosingDelimiter(root)
-            if (word(open - 2) == "." || indexEnd(open) != root) return emptyList()
+            if (word(open - 2) == "." || elementIndexClose(open) != root) return emptyList()
             indexedType(open - 1)
         } else {
             binding(word(root))?.type ?: return staticMembers(word(end))
@@ -254,27 +253,39 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun staticMembers(owner: String) =
         BloodMembers.constructors[owner].orEmpty() + associated[owner].orEmpty()
 
-    private fun indexEnd(open: Int): Int {
+    private fun elementIndexClose(open: Int): Int {
         if (word(open) != "[" || open in lineSeparators) return -1
-        val close = forEachTopLevel(open + 1) { i ->
-            // A range selects a slice, not an element.
-            when (word(i)) {
-                "..", "..=", "...", "," -> return -1
+        val expected = ArrayDeque<String>()
+        for (i in open + 1 until caret) {
+            when (val token = word(i)) {
+                "[" -> expected.addLast("]")
+                "(" -> expected.addLast(")")
+                "{" -> expected.addLast("}")
+                "\${" -> expected.addLast("end-hole")
+                "]", ")", "}", "end-hole" -> {
+                    if (expected.isEmpty()) return if (token == "]" && i > open + 1) i else -1
+                    if (expected.removeLast() != token) return -1
+                }
+                // Ranges select slices. Commas in a nested call are fine.
+                "..", "..=", "...", ",", ";", "fn", "let" -> if (expected.isEmpty()) return -1
             }
         }
-        return if (close > open + 1 && close < caret && word(close) == "]") close else -1
+        return -1
     }
 
     private fun indexedType(receiver: Int): String {
         val type = binding(word(receiver))?.type ?: return ""
-        if (base(type) != "Vec" || !type.endsWith(">")) return ""
-        return type.substringAfter('<').dropLast(1)
+        if (type.substringBefore('<') !in listOf("Vec", "std.Vec") || !type.endsWith(">")) return ""
+        val element = type.substringAfter('<').dropLast(1).removePrefix("view ")
+        // A qualified type may be unrelated to a same-named struct in this file.
+        val owner = element.substringBefore('<')
+        return if ('.' !in owner || owner.removePrefix("std.") in BloodMembers.instances) element else ""
     }
 
     private fun inferredType(i: Int): String = when {
         word(i) == "\"" -> "str"
         word(i + 1) == "[" && i + 1 !in lineSeparators -> {
-            val close = indexEnd(i + 1)
+            val close = elementIndexClose(i + 1)
             if (close >= 0 && (close + 1 in lineSeparators || word(close + 1) in listOf(";", "}", ""))) {
                 indexedType(i)
             } else ""
@@ -335,7 +346,12 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         var i = first + 1
         while (word(i) == "." && i + 1 < words.size) i += 2
         if (word(i) == "<") i = typeArgumentsEnd(i)
-        return words.subList(first, i).joinToString("").replace(",", ", ")
+        return words.subList(first, i).joinToString("") {
+            when (it) {
+                ",", "view" -> "$it "
+                else -> it
+            }
+        }
     }
 
     private fun typeArgumentsEnd(open: Int): Int {

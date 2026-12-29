@@ -278,7 +278,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
 
     fun testIndexedBindingRequiresCompleteAccess() {
         val header = student + "fn f(classroom: Vec<Student>) { let x = "
-        for (value in listOf("classroom[0", "classroom[]", "classroom[0].score", "classroom[0] == other")) {
+        for (value in listOf("classroom[0", "classroom[]", "classroom[(0]]", "classroom[0].score", "classroom[0] == other")) {
             val items = names(header + value + "\n x.<caret> }")
             assertDoesntContain(items, "name", "score", "push", "len")
         }
@@ -287,12 +287,20 @@ class BloodCompletionTest : BasePlatformTestCase() {
     fun testIndexedReceiverMustBeAKnownVecAccess() {
         val header = student + "fn f(classroom: Vec<Student>, group: Set<Student>, xs: Vec<Unknown>) { "
         for (value in listOf(
-            "classroom[0", "classroom[]", "classroom\n[0]", "other.classroom[0]", "[classroom]",
+            "classroom[0", "classroom[]", "classroom[[0)]", "classroom\n[0]", "other.classroom[0]", "[classroom]",
             "xs[0]", "missing[0]", "group[0]", "classroom[0..1]", "classroom[0, 1]",
         )) {
             val items = names(header + value + ".<caret> }")
             assertDoesntContain(items, "name", "score", "push", "len")
         }
+    }
+
+    fun testIndexedQualifiedTypes() {
+        fun membersOf(type: String) = names(student + "fn f(xs: $type) { xs[0].<caret> }")
+        assertDoesntContain(membersOf("other.Vec<Student>"), "name", "score")
+        assertDoesntContain(membersOf("Vec<other.Student>"), "name", "score")
+        assertEquals(setOf("name", "score"), membersOf("std.Vec<view Student>"))
+        assertContainsElements(membersOf("Vec<view str>"), "trim", "len")
     }
 
     fun testLoopFields() {
