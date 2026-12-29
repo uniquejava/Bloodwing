@@ -43,7 +43,7 @@
 
 ## 开发
 
-欢迎提交 Issue 和 PR。你可以[反馈问题](https://github.com/uniquejava/Bloodwing/issues/new)、[试用示例项目](CONTRIBUTING.md#try-the-shop-example)，或阅读[架构指南](docs/architecture.zh-CN.md)。
+欢迎提交 Issue 和 PR。你可以[反馈问题](https://github.com/uniquejava/Bloodwing/issues/new)、[试用示例项目](CONTRIBUTING.md#try-the-shop-example)，或阅读[架构指南](docs/architecture.zh-CN.md)和[路线图](docs/roadmap.zh-CN.md)。
 
 GitHub 和 Marketplace 的发布流程见[发布指南](CONTRIBUTING.md#releasing)。
 

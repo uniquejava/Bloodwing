@@ -2,14 +2,33 @@
 
 # Bloodwing 的插件架构
 
-在[小店测试](../test-project/src/shop_tests.blood)里输入 `cart[0].`，编辑器应该给出 `sku`、`qty`、`status` 和 `total()`。定义订单行的文件可以一直关着。为什么同名结构体的 `amount` 没有混进来？从这个问题可以看清 Bloodwing 怎样分工。
+这三张图描述 Bloodwing 的目标架构。编辑和文件结构视图读取当前文档，补全和提示还能查询同包声明，运行程序和测试则调用 Blood 工具链。各功能的版本目标和验收场景见[路线图](roadmap.zh-CN.md)。
+
+## 编辑与文件结构
+
+```mermaid
+flowchart TD
+    Doc["编辑中的文档"] --> Lex["BloodLexer"]
+    Lex --> Tokens["光标附近的词元"]
+    Tokens --> Comments["续写和切换文档注释"]
+    Tokens --> Strings["多行字符串配对与缩进"]
+    Lex --> File["BloodAnalysis"]
+    File --> Items["命名空间、声明归属与位置"]
+    Items --> Outline["文件结构视图"]
+    Outline --> Jump["跳转到声明"]
+    File --> Decl["补全与提示"]
+```
+
+编辑动作只需要判断光标所在的词法环境。例如，在字符串中输入 `///` 应保留原文。文件结构视图需要整份文档的声明、归属和位置。打开[小店源码](../test-project/src/shop.blood)时，两个 `Line` 分别出现在 `shop` 和 `shop.invoice` 下，点击后跳到各自的声明。服务操作和层实现也要按各自的归属显示。索引构建期间或没有 LSP 时，这些操作仍应可用。
 
 ## 从点号到候选
+
+在[小店测试](../test-project/src/shop_tests.blood)里输入 `cart[0].`，编辑器应该给出 `sku`、`qty`、`status` 和 `total()`。定义订单行的文件可以一直关着。为什么同名结构体的 `amount` 没有混进来？从这个问题可以看清 Bloodwing 怎样分工。
 
 下图的箭头表示信息流。补全、类型提示和参数信息共享文件分析结果，各自按使用位置查询作用域。
 
 ```mermaid
-flowchart LR
+flowchart TD
     Doc["编辑中的文档"] --> A["BloodAnalysis"]
     A --> S["BloodScope"]
     Files["其他源文件"] --> I["BloodDeclarationIndex"]
@@ -17,9 +36,13 @@ flowchart LR
     I --> Q
     Q --> S
     Std["内置签名"] --> S
-    S --> C["补全"]
-    S --> H["类型提示"]
-    S --> PInfo["参数信息"]
+    S --> Types["成员与签名，代入已知泛型实参"]
+    S --> Variants["期望枚举类型与可用变体"]
+    Variants --> C["补全"]
+    Variants --> Match["match 分支补全"]
+    Types --> C
+    Types --> H["类型提示"]
+    Types --> PInfo["参数信息"]
 ```
 
 1. **读当前文本。** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) 对编辑器里的文本做词法分析，记录[命名空间区间](../GLOSSARY.md#namespace-section)、声明、所属类型或服务，以及参数和字段。缓存同时检查文档修改标记与来源。它不保存上次补全时的光标和局部变量。
@@ -30,6 +53,11 @@ flowchart LR
 在 `Line.new("mug", 2)` 中，[调用分析](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodCalls.kt) 找到光标所在的调用和实参位置。`BloodScope` 用补全时的作用域和成员列表解析 `Line.new`。[参数信息入口](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodParameterInfoHandler.kt) 把签名和高亮范围交给 IDEA。进入嵌套调用时，弹窗保留外层调用的位置，改为显示内层签名。
 
 三个入口都将当前文件的 `siblingDeclarations` 查询函数传给解析逻辑。解析代码知道自己需要哪个命名空间的声明，索引代码单独处理 IntelliJ 的可用状态。索引构建中、文件不属于可查询的包，或索引在查询期间变得不可用时，当前文件和内置签名仍然可用。
+
+### 自定义枚举与泛型结构体
+
+- **枚举变体。** 声明索引随枚举保存其变体。输入 `status: .` 时，字段类型决定候选来自 `Status` 的 `Open` 和 `Paid`。在 `match l.status` 中，类型来自被匹配的表达式。补全再过滤已完全覆盖的简单分支。带条件的分支可能只覆盖某个变体的部分情况。
+- **泛型实参。** 索引保留 `Box<T>` 的原始声明。在使用处明确写出 `Box<Line>` 时，解析层将类型为 `T` 的字段解析为 `Line`。补全、类型提示和参数信息共用这一结果。无法确定的实参保持未知。
 
 ## 清单补全
 
@@ -67,6 +95,26 @@ Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际�
 
 移动实现类时，同步更新[主描述文件](../src/main/resources/META-INF/plugin.xml)和可选描述文件中的类名。保留[插件 ID 和上游不兼容声明](../AGENTS.md#rules-that-are-easy-to-break)，保持索引名和设置标识稳定。[构建脚本](../build.gradle.kts)会将[原始许可证](../README.zh-CN.md#致谢与许可证)放进 JAR 的 `META-INF/LICENSE`。
 
+## 运行程序与测试
+
+运行配置先确定目标。运行程序和测试都要在启动进程前检查项目信任状态并查找 Blood 可执行文件，均无需 LSP。
+
+```mermaid
+flowchart TD
+    Main["main 行旁图标或 Current File"] --> Run["程序运行配置"]
+    One["单条测试"] --> Tests["测试运行配置"]
+    Many["相关测试或整包测试"] --> Tests
+    Run --> Checks["检查项目信任并查找 Blood"]
+    Tests --> Checks
+    Checks --> Program["blood run"]
+    Checks --> CLI["blood test"]
+    Program --> Console["运行控制台"]
+    CLI --> Console
+    CLI --> Tree["IDE 原生测试树"]
+```
+
+插件确定运行目标和工作目录，Blood 负责筛选相关测试，结果可以来自其他文件。测试树根据 CLI 返回的结果标出失败项，并提供源码跳转。
+
 ## RustRover 调研
 
 **观察范围**　RustRover 2026.3.2，构建 RR-263.8311.220，macOS arm64。以下来自发行包里的描述文件、JVM 类引用和公开签名。它们能说明模块如何连接，无法据此推断源码工程数量或运行时性能。
@@ -95,4 +143,4 @@ Blood 0.0.26 的语言服务器可提供诊断、悬停和定义跳转。实际�
 
 ### 后续演进
 
-测试标记可以复用运行配置查找工具链和判断包归属的逻辑。等结构视图或重构确实需要稳定的具名 PSI 时，再评估从[文件索引](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html)迁移到 [Stub 索引](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html)。这些方向尚未实施。
+等[结构视图](roadmap.zh-CN.md#后续候选任务)或重构确实需要稳定的具名 PSI 时，再评估从[文件索引](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html)迁移到 [Stub 索引](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html)。

@@ -43,7 +43,7 @@ Try [shop.blood](test-project/src/shop.blood). Both actions run `blood run shop.
 
 ## Development
 
-Issues and pull requests are welcome. [Report a bug](https://github.com/uniquejava/Bloodwing/issues/new), [try the sample project](CONTRIBUTING.md#try-the-shop-example), or explore the [architecture](docs/architecture.md).
+Issues and pull requests are welcome. [Report a bug](https://github.com/uniquejava/Bloodwing/issues/new), [try the sample project](CONTRIBUTING.md#try-the-shop-example), or explore the [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
 See [Releasing](CONTRIBUTING.md#releasing) for the GitHub and Marketplace workflows.
 

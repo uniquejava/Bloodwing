@@ -21,6 +21,8 @@ In [shop.blood](test-project/src/shop.blood), compare the `qty` hints in `Line.t
 
 ## Releasing
 
+Automatic CI runs only on new version tags. Run `./gradlew test buildPlugin` locally before pushing changes. Branch pushes and pull requests do not trigger builds, and there is no scheduled build.
+
 Review **Unreleased** in [CHANGELOG.md](CHANGELOG.md). Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to publish. The [release workflow](.github/workflows/release.yml) tests that commit, checks the plugin, and publishes the unsigned ZIP and release notes on GitHub. The tag supplies the version. Leave `gradle.properties` unchanged.
 
 To publish a signed build to JetBrains Marketplace, run **Actions → Release** on `main`. This workflow defaults to a dry run and creates its own tag when publishing. For a development version ending in `-beta`, choosing `patch` removes the suffix and keeps the numeric version.

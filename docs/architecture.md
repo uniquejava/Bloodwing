@@ -2,14 +2,33 @@ English · [简体中文](architecture.zh-CN.md)
 
 # Bloodwing architecture
 
-Type `cart[0].` in the [shop tests](../test-project/src/shop_tests.blood). Even with the definition file closed, the editor offers `sku`, `qty`, `status` and `total()`. A second type called `Line` has an `amount` field. Why does the editor leave it out?
+The three diagrams describe Bloodwing's target architecture. Editing and Structure View use the current document. Completion and hints can also query declarations in the same package. Program and test runs use the Blood toolchain. See the [roadmap](roadmap.md) for release targets and examples.
+
+## Editing and Structure View
+
+```mermaid
+flowchart TD
+    Doc["Editor document"] --> Lex["BloodLexer"]
+    Lex --> Tokens["Tokens near the caret"]
+    Tokens --> Comments["Doc comments"]
+    Tokens --> Strings["Block string pairing"]
+    Lex --> File["BloodAnalysis"]
+    File --> Items["Sections, owners, offsets"]
+    Items --> Outline["Structure View"]
+    Outline --> Jump["Navigate to declaration"]
+    File --> Decl["Completion and hints"]
+```
+
+Typing actions use the context at the caret. For example, typing `///` inside a string should leave the text intact. Structure View needs declarations, owners and positions across the document. In the [shop example](../test-project/src/shop.blood), the two `Line` entries belong under `shop` and `shop.invoice`. Selecting either should jump to its own declaration. Service operations and layer implementations also belong under their respective owners. These actions should work during indexing and without LSP.
 
 ## From a dot to a list of members
+
+Type `cart[0].` in the [shop tests](../test-project/src/shop_tests.blood). Even with the definition file closed, the editor offers `sku`, `qty`, `status` and `total()`. A second type called `Line` has an `amount` field. Why does the editor leave it out?
 
 The arrows show how information reaches the editor. Completion, type hints and parameter info reuse the file analysis. Each request gets its own scope.
 
 ```mermaid
-flowchart LR
+flowchart TD
     Doc["Editor document"] --> A["BloodAnalysis"]
     A --> S["BloodScope"]
     Files["Other source files"] --> I["BloodDeclarationIndex"]
@@ -17,9 +36,13 @@ flowchart LR
     I --> Q
     Q --> S
     Std["Built-in signatures"] --> S
-    S --> C["Completion"]
-    S --> H["Type hints"]
-    S --> PInfo["Parameter info"]
+    S --> Types["Members and signatures with known type arguments"]
+    S --> Variants["Expected enum and its variants"]
+    Variants --> C["Completion"]
+    Variants --> Match["Match arm completion"]
+    Types --> C
+    Types --> H["Type hints"]
+    Types --> PInfo["Parameter info"]
 ```
 
 1. **Read the current text.** [BloodAnalysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodAnalysis.kt) records [namespace sections](../GLOSSARY.md#namespace-section), declarations, owners, parameters and fields. It reuses a snapshot while the document stamp and source identity match. The snapshot holds no caret or local scope from the previous request.
@@ -30,6 +53,11 @@ flowchart LR
 In `Line.new("mug", 2)`, [call analysis](../src/main/kotlin/io/github/uniquejava/bloodwing/lang/analysis/BloodCalls.kt) finds the call and argument at the caret. `BloodScope` resolves `Line.new` using the same scope and members as completion. The [parameter info handler](../src/main/kotlin/io/github/uniquejava/bloodwing/ide/hints/BloodParameterInfoHandler.kt) supplies the signature and highlight range to IDEA. When the caret enters a nested call, the popup stays anchored to the outer call and shows the inner signature.
 
 All three editor entry points pass a `siblingDeclarations` lookup bound to the current file. Resolution asks for declarations by namespace. The index adapter handles IntelliJ index availability. If the project is indexing, the source scope is unknown or the index becomes unavailable during a query, current-file declarations and built-in signatures remain available.
+
+### Custom enums and generic structures
+
+- **Enum variants.** Store the variants with their declaring enum. For `status: .`, the field type selects `Status` and its `Open` and `Paid` variants. In `match l.status`, the subject supplies the type. Completion can then filter out simple cases already covered. A guarded arm may still leave the variant reachable.
+- **Generic arguments.** Keep the declaration of `Box<T>` generic in the index. When a use site supplies `Box<Line>`, resolve a field of type `T` as `Line`. Completion, type hints and parameter info should share that substitution. Unknown arguments stay unknown.
 
 ## Manifest completion
 
@@ -67,6 +95,26 @@ Blood 0.0.26 provides diagnostics, hover and navigation through its language ser
 
 When moving classes, update implementation names in [plugin.xml](../src/main/resources/META-INF/plugin.xml) and the optional descriptor. Keep the [plugin identity and incompatibility declaration](../AGENTS.md#rules-that-are-easy-to-break), index name and settings identifiers stable. The [build](../build.gradle.kts) packages the [original license](../README.md#credits-and-license) as `META-INF/LICENSE` in the JAR.
 
+## Running programs and tests
+
+Target selection happens before process startup. Both program and test runs check project trust and locate the Blood executable. Neither requires LSP.
+
+```mermaid
+flowchart TD
+    Main["main gutter icon or Current File"] --> Run["Program configuration"]
+    One["Single test"] --> Tests["Test configuration"]
+    Many["Related tests or package"] --> Tests
+    Run --> Checks["Project trust and Blood executable"]
+    Tests --> Checks
+    Checks --> Program["blood run"]
+    Checks --> CLI["blood test"]
+    Program --> Console["Run console"]
+    CLI --> Console
+    CLI --> Tree["IDE test tree"]
+```
+
+The plugin chooses the target and working directory. Blood selects the related tests, which may live in other files. The test tree uses the CLI results to identify failures and navigate to the source.
+
 ## Lessons from RustRover
 
 **Scope of the study.** RustRover 2026.3.2, build RR-263.8311.220 for macOS arm64. The observations below come from the bundled plugin descriptors, JVM class references and public signatures. They show runtime module dependencies. They do not establish the number of source projects or the cost of a query.
@@ -95,4 +143,4 @@ The descriptor `META-INF/rust-core.xml` in `modules/intellij.rustrover.core.jar`
 
 ### Possible next steps
 
-Test markers could reuse the Run action's executable discovery and package selection. If structure view or refactoring requires named PSI elements, evaluate moving from a [file-based index](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html) to [stub indexes](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html). These are future options.
+If [Structure View](roadmap.md#candidates-for-later-releases) or refactoring requires named PSI elements, evaluate moving from a [file-based index](https://plugins.jetbrains.com/docs/intellij/file-based-indexes.html) to [stub indexes](https://plugins.jetbrains.com/docs/intellij/stub-indexes.html).
