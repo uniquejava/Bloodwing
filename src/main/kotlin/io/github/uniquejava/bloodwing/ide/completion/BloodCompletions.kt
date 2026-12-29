@@ -59,7 +59,7 @@ internal class BloodCompletions(
     }
     private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
-    fun suggestions(allowFill: Boolean, emptyPopup: Boolean = false): List<Suggestion> {
+    fun suggestions(hasPrefix: Boolean, autoPopup: Boolean): List<Suggestion> {
         scope.scanBindings()
         val types = scope.namespace.types
         val open = file.enclosingDelimiter(caret)
@@ -71,7 +71,9 @@ internal class BloodCompletions(
         if (addBraces && previous in effectClauses) {
             return effects(previous).map { it.copy(snippet = Snippet.EffectValue) }
         }
-        if (emptyPopup) return if (previous == "{") initializerFields(allowFill).orEmpty() else emptyList()
+        if (autoPopup && !hasPrefix) {
+            return if (previous == "{") initializerFields(allowFill = true).orEmpty() else emptyList()
+        }
         if (isVisibilityModifier(caret - 1)) {
             return listOf(
                 "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",
@@ -82,7 +84,7 @@ internal class BloodCompletions(
             val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + containerArity.keys
             return types.values.map { it.suggestion() } + (builtins - types.keys).map { Suggestion(it) }
         }
-        initializerFields(allowFill)?.let { return it }
+        initializerFields(allowFill = !hasPrefix)?.let { return it }
         val names = (scope.values() + scope.namespace.globals.values).map { it.suggestion() } +
             types.values.map { it.suggestion() }
         val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
@@ -240,9 +242,14 @@ internal class BloodCompletions(
         if (word(open) != "{" || open in file.functionBodies) return null
         val declared = scope.namespace.fields[word(open - 1)] ?: return null
         // A bare type name can also end a condition, a signature or a declaration.
-        when (word(open - 2)) {
-            "", "{", "[", "(", "\${", ",", ":", "=", "=>", ";", "return", "fail", "move", "try" -> Unit
-            else -> if (open - 1 !in file.lineSeparators) return null
+        when (val before = word(open - 2)) {
+            "", "[", "(", "\${", ":", "=", "=>", ";", "return", "fail", "move", "try" -> Unit
+            else -> {
+                if (before != "{" && before != "," && open - 1 !in file.lineSeparators) return null
+                // While typing the pattern, the arm's arrow doesn't exist yet.
+                val parent = file.enclosingDelimiter(open)
+                if (word(parent) == "{" && file.controlHead(parent) in listOf("match", "catch")) return null
+            }
         }
         val used = mutableSetOf<String>()
         var update = false

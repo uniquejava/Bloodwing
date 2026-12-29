@@ -369,15 +369,19 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val trailingCall = word(open - 1) == ")" && open !in lineSeparators
         if (!trailingCall && !hasClosureHeader(open)) return false
         // A condition can end in a call, and a match arm can also start with a binder.
+        return controlHead(open) == null
+    }
+
+    fun controlHead(open: Int): String? {
         var i = open - 1
         while (i >= 0) {
-            if (word(i) in BloodWords.CONDITION_HEADS || word(i) == "catch") return false
+            if (word(i) in BloodWords.CONDITION_HEADS || word(i) == "catch") return word(i)
             if (word(i) in listOf("{", "}", ";", "=", "=>", "(")) break
             if (word(i) == ")" || word(i) == "]") i = enclosingDelimiter(i)
             if (i in lineSeparators) break
             i--
         }
-        return true
+        return null
     }
 
     fun typeAt(from: Int): String {

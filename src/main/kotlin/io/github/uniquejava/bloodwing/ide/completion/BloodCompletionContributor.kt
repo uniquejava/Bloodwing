@@ -25,6 +25,9 @@ import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
 import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes
 
 private const val MAIN_SIGNATURE = "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError }"
+private const val FIELD_TEMPLATE = "bloodwing.fillRequiredFields"
+
+private fun Char.isNamePart() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this == '_'
 
 class BloodCompletionContributor : CompletionContributor(), DumbAware {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
@@ -34,15 +37,23 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val source = parameters.editor.document.immutableCharSequence
         val offset = parameters.offset
         var start = offset
-        while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
+        while (start > 0 && source[start - 1].isNamePart()) start--
+        val prefix = source.subSequence(start, offset).toString()
         // A numeric value like 2 can fuzzy-match f32 and steal Tab from a live template.
-        if (parameters.isAutoPopup && start < offset && source[start].isDigit()) return
-        val emptyPopup = start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup
-        val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
+        if (parameters.isAutoPopup && prefix.firstOrNull()?.isDigit() == true) return
+        val matches = result.withPrefixMatcher(prefix)
         val file = parameters.originalFile
         val analysis = BloodAnalysis.current(parameters.editor.document, file.virtualFile?.url ?: file.name)
         val completions = BloodCompletions(analysis, file::siblingDeclarations, start)
-        for (item in completions.suggestions(allowFill = start == offset, emptyPopup = emptyPopup)) {
+        val items = completions.suggestions(hasPrefix = prefix.isNotEmpty(), autoPopup = parameters.isAutoPopup)
+        if (parameters.isAutoPopup && prefix.isNotEmpty() &&
+            TemplateManager.getInstance(file.project).getActiveTemplate(parameters.editor)?.key == FIELD_TEMPLATE
+        ) {
+            // Once a value is complete, leave Tab to the template even if longer names also match.
+            if (items.any { it.name == prefix && it.args == null && !it.initializerField }) return
+            matches.restartCompletionOnAnyPrefixChange()
+        }
+        for (item in items) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
             if (item.snippet == Snippet.Main) {
@@ -87,7 +98,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 }
             } else if (item.fillFields.isNotEmpty()) {
                 val action = element.withInsertHandler { context, _ -> fillFields(context, item.fillFields) }
-                val priority = if (emptyPopup) 1.0 else -1.0
+                val priority = if (parameters.isAutoPopup) 1.0 else -1.0
                 matches.addElement(PrioritizedLookupElement.withPriority(action, priority))
                 continue
             } else if (item.initializerField) {
@@ -103,7 +114,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                         // Enter can leave the rest of the name before existing arguments.
                         val source = context.document.charsSequence
                         var suffix = end
-                        while (suffix < source.length && (source[suffix].isLetterOrDigit() || source[suffix] == '_')) suffix++
+                        while (suffix < source.length && source[suffix].isNamePart()) suffix++
                         if (suffix > end) context.document.deleteString(end, suffix)
                     }
                     if (item.args == null) return@withInsertHandler
@@ -127,12 +138,12 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         }
     }
 
-    private fun startTemplate(context: InsertionContext, build: Template.() -> Unit) {
+    private fun startTemplate(context: InsertionContext, key: String = "", build: Template.() -> Unit) {
         val start = context.startOffset
         context.document.deleteString(start, context.tailOffset)
         context.editor.caretModel.moveToOffset(start)
         val manager = TemplateManager.getInstance(context.project)
-        val template = manager.createTemplate("", "")
+        val template = manager.createTemplate(key, "")
         template.isToReformat = false
         template.setToIndent(false)
         template.build()
@@ -144,7 +155,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         else -> false
     }
 
-    private fun fillFields(context: InsertionContext, fields: List<String>) = startTemplate(context) {
+    private fun fillFields(context: InsertionContext, fields: List<String>) = startTemplate(context, FIELD_TEMPLATE) {
         val start = context.editor.caretModel.offset
         val document = context.document
         val line = document.getLineNumber(start)
@@ -189,7 +200,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
     }
 }
 
-class BloodDotHandler : TypedHandlerDelegate() {
+class BloodAutoPopupHandler : TypedHandlerDelegate() {
     private val effectPrefix = Regex("""\b(?:needs|fails)(?:\s*\{(?:[^{}]*,)?)?\s*$""")
 
     override fun checkAutoPopup(charTyped: Char, project: Project, editor: Editor, file: PsiFile): Result {
@@ -201,7 +212,7 @@ class BloodDotHandler : TypedHandlerDelegate() {
             val start = doc.getLineStartOffset(doc.getLineNumber(end))
             val prefix = doc.charsSequence.subSequence(start, end)
             if (charTyped == '{') {
-                if (prefix.trimEnd().lastOrNull()?.isJavaIdentifierPart() != true) return Result.CONTINUE
+                if (prefix.trimEnd().lastOrNull()?.isNamePart() != true) return Result.CONTINUE
             } else if (!effectPrefix.containsMatchIn(prefix)) return Result.CONTINUE
         }
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)

@@ -872,6 +872,18 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
         myFixture.checkResult(code.replace("<caret>", "{name: \"Ada\", score: 98<caret>}"))
     }
 
+    fun testTabAfterATypedLocalValueMovesToTheNextField() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = "struct Student { name: str, score: u64 }\nfn make(f: str, mark: u64, max: u64) { Student<caret> }"
+        myFixture.configureByText("main.blood", code)
+        type("{\tf\t")
+        myFixture.checkResult(code.replace("<caret>", "{name: f, score: <caret>}"))
+        type("ma")
+        assertContainsElements(lookup.items.map { it.lookupString }, "mark", "max")
+        type("rk\t")
+        myFixture.checkResult(code.replace("<caret>", "{name: f, score: mark<caret>}"))
+    }
+
     fun testTypingAFieldPrefixAfterTheBraceOverridesFill() {
         val code = "struct Student { first: str, score: u64 }\nfn f() { let stu = <caret> }"
         myFixture.configureByText("main.blood", code)
@@ -890,6 +902,20 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
         assertEquals("Fill required fields", lookup.currentItem?.lookupString)
         type(" name: \"Ada\", ..old}")
         myFixture.checkResult(code.replace("<caret>", "Student{ name: \"Ada\", ..old}<caret>"))
+    }
+
+    fun testOpeningBraceInAnUnfinishedPatternDoesNotOfferAnInitializer() {
+        val header = "struct Student { name: str, score: u64 }\nfn f(s: Student) { "
+        for (arm in listOf(
+            "match s { ", "match read() { Student { name, .. } if name == \"\" => 0,\n", "try { read()? } catch { ",
+        )) {
+            myFixture.configureByText("main.blood", header + arm + "Student<caret> } }")
+            type("{")
+            assertNull(arm, lookup)
+        }
+        myFixture.configureByText("main.blood", header + "match s { _ => Student<caret> } }")
+        type("{")
+        assertEquals("Fill required fields", lookup.currentItem?.lookupString)
     }
 
     fun testOrdinaryBracesDoNotOpenFieldCompletion() {
