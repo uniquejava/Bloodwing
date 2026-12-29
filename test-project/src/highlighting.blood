@@ -1,6 +1,8 @@
 /// One section per thing the plugin highlights. Each comment says what you should see.
 namespace shop.highlighting
 
+// In the Project view, this file keeps the red Blood droplet. Look for the wing logo under Settings > Plugins > Bloodwing.
+
 // --- Comments: this line is an ordinary comment; `///` lines use the doc comment color.
 
 // --- Attributes: `@derive` and `@inline` have the attribute color.
