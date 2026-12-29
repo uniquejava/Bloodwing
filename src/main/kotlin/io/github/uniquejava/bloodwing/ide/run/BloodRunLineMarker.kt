@@ -1,6 +1,12 @@
 package io.github.uniquejava.bloodwing.ide.run
 
+import com.intellij.execution.RunnerAndConfigurationSettings
+import com.intellij.execution.actions.ConfigurationContext
+import com.intellij.execution.actions.RunContextAction
+import com.intellij.execution.executors.DefaultRunExecutor
+import com.intellij.execution.lineMarker.ExecutorAction
 import com.intellij.execution.lineMarker.RunLineMarkerContributor
+import com.intellij.execution.runners.ExecutionUtil
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.project.DumbAware
 import com.intellij.psi.PsiElement
@@ -15,7 +21,26 @@ class BloodRunLineMarker : RunLineMarkerContributor(), DumbAware {
     override fun getInfo(element: PsiElement): Info? {
         if (element.node.elementType != BloodTokenTypes.FUNCTION_DECLARATION || element.text !in mainNames) return null
         if (element.textOffset !in element.containingFile.runTargets()) return null
-        return withExecutorActions(AllIcons.RunConfigurations.TestState.Run)
+        val actions = ExecutorAction.getActions(1)
+        for ((index, action) in actions.withIndex()) {
+            if (action is ExecutorAction && action.executor.id == DefaultRunExecutor.EXECUTOR_ID) {
+                actions[index] = BloodGutterRunAction()
+            }
+        }
+        return Info(AllIcons.RunConfigurations.TestState.Run, actions, RUN_TEST_TOOLTIP_PROVIDER)
+    }
+}
+
+private class BloodGutterRunAction : RunContextAction(DefaultRunExecutor.getRunExecutorInstance()) {
+    override fun perform(settings: RunnerAndConfigurationSettings, context: ConfigurationContext) {
+        val manager = context.runManager
+        if (!manager.hasSettings(settings)) {
+            // setTemporaryConfiguration also selects the new target, taking the toolbar out of Current File.
+            settings.isTemporary = true
+            manager.setUniqueNameIfNeeded(settings)
+            manager.addConfiguration(settings)
+        }
+        ExecutionUtil.doRunConfiguration(settings, executor, null, null, context.defaultDataContext)
     }
 }
 

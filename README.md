@@ -31,7 +31,7 @@ Install the Blood toolchain for diagnostics, hover information, and navigation. 
 
 ## Running Blood
 
-Install the Blood toolchain and open a trusted project. Click the green triangle next to `main` and choose **Run**, or select **Current File** in the toolbar and click **Run**. The Run tool window shows output and lets you stop or rerun the program.
+Install the Blood toolchain and open a trusted project. Select **Current File** in the toolbar and click **Run** to run the active file. To run a specific entry point, click the green triangle next to `main` and choose **Run**. This keeps your toolbar selection, so **Current File** still follows you when you switch tabs. The Run tool window shows output and lets you stop or rerun the program.
 
 Try [shop.blood](test-project/src/shop.blood). Both actions run `blood run shop.main` from the package directory. If a package file declares several entry points, use the triangle beside the one you want. Outside a package, Bloodwing passes the script path to `blood run`.
 

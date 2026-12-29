@@ -6,9 +6,12 @@ import com.intellij.execution.RunnerAndConfigurationSettings
 import com.intellij.execution.actions.ConfigurationContext
 import com.intellij.execution.actions.ExecutorAction
 import com.intellij.execution.actions.RunCurrentFileExecutorAction
+import com.intellij.execution.configurations.RunProfile
+import com.intellij.execution.configurations.RunnerSettings
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.execution.process.CapturingProcessAdapter
+import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.execution.runners.ProgramRunner
 import com.intellij.icons.AllIcons
@@ -16,6 +19,7 @@ import com.intellij.ide.DataManager
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.util.Disposer
+import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -54,17 +58,76 @@ class BloodRunTest : BasePlatformTestCase() {
         assertEquals("hello.blood", ExecutorAction.getRunConfigsForCurrentFile(file, true).single().name)
     }
 
-    fun testRunActionsAreEnabledInTheEditor() {
-        myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
-        val context = DataManager.getInstance().getDataContext(myFixture.editor.contentComponent)
-        fun enabled(action: AnAction): Boolean {
-            val event = TestActionEvent.createTestEvent(action, context)
-            action.update(event)
-            return event.presentation.isEnabledAndVisible
+    fun testGutterKeepsCurrentFileWhenSwitchingEditors() {
+        withRecordedRuns { manager, launched ->
+            manager.selectedConfiguration = null
+            myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
+            runFromGutter(launched)
+            assertEquals("hello.blood", launched.single().name)
+            assertNull(manager.selectedConfiguration)
+
+            myFixture.configureByText("next.blood", "namespace next\npub fn <caret>main() {}")
+            val toolbar = RunCurrentFileExecutorAction(DefaultRunExecutor.getRunExecutorInstance())
+            val event = editorEvent(toolbar)
+            assertTrue(event.presentation.isEnabledAndVisible)
+            toolbar.actionPerformed(event)
+            PlatformTestUtil.waitWithEventsDispatching("No toolbar run", { launched.size == 2 }, 10)
+            assertEquals("next.blood", launched.last().name)
+            assertNull(manager.selectedConfiguration)
         }
+    }
+
+    fun testGutterPreservesExplicitToolbarSelection() {
+        withRecordedRuns { manager, launched ->
+            val file = myFixture.addFileToProject("fixed.blood", "pub fn main() {}")
+            val fixed = ExecutorAction.getRunConfigsForCurrentFile(file, true).single()
+            manager.addConfiguration(fixed)
+            manager.selectedConfiguration = fixed
+            myFixture.configureByText("other.blood", "pub fn <caret>main() {}")
+            runFromGutter(launched)
+            runFromGutter(launched)
+            assertEquals(listOf("other.blood", "other.blood"), launched.map { it.name })
+            assertEquals(2, manager.getConfigurationSettingsList(fixed.type).size)
+            assertSame(fixed, manager.selectedConfiguration)
+        }
+    }
+
+    private fun editorEvent(action: AnAction) =
+        TestActionEvent.createTestEvent(action, DataManager.getInstance().getDataContext(myFixture.editor.contentComponent))
+            .also { action.update(it) }
+
+    private fun runFromGutter(launched: List<RunProfile>) {
+        val count = launched.size
         val gutter = myFixture.findGuttersAtCaret().single() as GutterIconRenderer
-        assertTrue(gutter.popupMenuActions!!.getChildren(null).any(::enabled))
-        assertTrue(enabled(RunCurrentFileExecutorAction(DefaultRunExecutor.getRunExecutorInstance())))
+        val run = gutter.popupMenuActions!!.getChildren(null).first { action ->
+            val presentation = editorEvent(action).presentation
+            presentation.isEnabledAndVisible && presentation.icon == DefaultRunExecutor.getRunExecutorInstance().icon
+        }
+        run.actionPerformed(editorEvent(run))
+        PlatformTestUtil.waitWithEventsDispatching("No gutter run", { launched.size > count }, 10)
+    }
+
+    private fun withRecordedRuns(test: (RunManager, List<RunProfile>) -> Unit) {
+        val manager = RunManager.getInstance(project)
+        val original = manager.allSettings.toSet()
+        val selected = manager.selectedConfiguration
+        val launched = mutableListOf<RunProfile>()
+        val runner = object : ProgramRunner<RunnerSettings> {
+            override fun getRunnerId() = "BloodTestRunner"
+            override fun canRun(executorId: String, profile: RunProfile) =
+                executorId == DefaultRunExecutor.EXECUTOR_ID && profile is BloodRunConfiguration
+            override fun execute(environment: ExecutionEnvironment) {
+                launched.add(environment.runProfile)
+                Disposer.register(testRootDisposable, environment)
+            }
+        }
+        ExtensionTestUtil.maskExtensions(ProgramRunner.PROGRAM_RUNNER_EP, listOf(runner), testRootDisposable)
+        try {
+            test(manager, launched)
+        } finally {
+            manager.allSettings.filterNot { it in original }.forEach(manager::removeConfiguration)
+            manager.selectedConfiguration = selected
+        }
     }
 
     fun testInvalidEntrySignaturesHaveNoRunIcon() {
