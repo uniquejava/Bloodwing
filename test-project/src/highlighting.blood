@@ -15,6 +15,7 @@ pub enum Shape {
 // --- Names: `LIMIT` is a constant, `Shape` a type, `area` a function declaration.
 const LIMIT: u64 = 0xFF
 
+// Retype `@inl` in place of `@inline` and press Tab. Expect one @ and no parentheses.
 @inline
 pub fn area(s: Shape) -> u64 {
     match s {

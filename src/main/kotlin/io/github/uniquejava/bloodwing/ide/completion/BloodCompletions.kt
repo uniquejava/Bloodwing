@@ -61,25 +61,22 @@ internal class BloodCompletions(
     private fun BloodDeclaration.suggestion() = Suggestion(name, kind.name.lowercase())
 
     fun suggestions(hasPrefix: Boolean, autoPopup: Boolean): List<Suggestion> {
-        // The lexer keeps @ and the attribute name together. IDEA replaces only the name.
-        val attribute = word(caret - 1)
-        if (attribute.startsWith("@") && file.startsAt(caret - 1, start - 1)) {
-            if (attribute.startsWith("@#") || '.' in attribute || !startsItem(caret - 1)) return emptyList()
-            return listOf(
-                Suggestion("derive", "attribute", "…", snippet = Snippet.Attribute),
-                Suggestion("inline", "attribute", snippet = Snippet.Attribute),
-            )
-        }
         val open = file.enclosingDelimiter(caret)
-        if (word(open) == "(" && word(open - 1) == "@derive" && startsItem(open - 1)) {
-            return deriveTargets(open)
+        // The lexer keeps @ and the attribute name together. IDEA replaces only the name.
+        val previous = word(caret - 1)
+        if (previous.startsWith("@") && file.startsAt(caret - 1, start - 1)) {
+            return attributes(previous, open)
+        }
+        if (word(open) == "(" && word(open - 1) == "@derive" && startsItem(open - 1) &&
+            file.enclosingDelimiter(open - 1) < 0
+        ) {
+            deriveTargets(open)?.let { return it }
         }
         scope.scanBindings()
         val types = scope.namespace.types
         val clause = if (word(open) == "{" && open in file.effectBraces) word(open - 1) else null
-        if (word(caret - 1) == ".") return dotChoices(open, clause)
+        if (previous == ".") return dotChoices(open, clause)
         if (clause != null) return listOf(Suggestion("std", "namespace")) + effects(clause)
-        val previous = word(caret - 1)
         val addBraces = inSignature && !hasEffectList(next)
         if (addBraces && previous in effectClauses) {
             return effects(previous).map { it.copy(snippet = Snippet.EffectValue) }
@@ -87,7 +84,7 @@ internal class BloodCompletions(
         if (autoPopup && !hasPrefix) {
             return if (previous == "{") initializerFields(allowFill = true).orEmpty() else emptyList()
         }
-        if ((previous == "priv" || previous == "pub") && startsItem(caret - 1)) {
+        if ((previous == "priv" || previous == "pub") && open < 0 && startsItem(caret - 1)) {
             return listOf(
                 "fn", "struct", "enum", "const", "type", "trait", "service", "layer", "bundle",
                 "linear", "extern", "shareable", "impl",
@@ -116,23 +113,47 @@ internal class BloodCompletions(
         if (word(open) != "{" || scope.binding("std") != null) return ordinary
         if (previous !in listOf("{", ";", "=>") && !startsLine) return ordinary
         if (caret + 1 !in file.lineSeparators && word(caret + 1) !in listOf("", "}", ";", ",")) return ordinary
-        if (isDeclarationBody(open)) return ordinary
+        if (declarationKeyword(open) != null) return ordinary
         return ordinary + outputs.filter { output ->
             output.name.startsWith(word(caret)) && names.none { it.name == output.name }
         }
     }
 
-    private fun deriveTargets(open: Int): List<Suggestion> {
+    private fun attributes(token: String, open: Int): List<Suggestion> {
+        if (token.startsWith("@#") || '.' in token || !startsItem(caret - 1)) return emptyList()
+        val inline = Suggestion("inline", "attribute", snippet = Snippet.Attribute)
+        if (open >= 0) return when (declarationKeyword(open)) {
+            "impl", "layer" -> listOf(inline)
+            else -> emptyList()
+        }
+        val derive = Suggestion("derive", "attribute", "…", snippet = Snippet.Attribute)
+        val head = if (word(caret) == "pub" || word(caret) == "priv") caret + 1 else caret
+        return when (word(head)) {
+            "struct", "enum" -> listOf(derive)
+            "fn" -> listOf(inline)
+            else -> listOf(derive, inline)
+        }
+    }
+
+    private fun deriveTargets(open: Int): List<Suggestion>? {
+        fun startsTarget(i: Int) = i == open + 1 || word(i - 1) == "," || i in file.lineSeparators
+
         val qualified = word(caret - 1) == "."
         val entry = if (qualified) caret - 2 else caret
-        if (qualified && word(entry) != "std") return emptyList()
-        if (entry != open + 1 && word(entry - 1) != ",") return emptyList()
+        val editing = if (qualified) entry else editedWord
         val used = mutableSetOf<String>()
-        file.forEachTopLevel(open + 1) { i ->
-            if (i == entry || (i != open + 1 && word(i - 1) != ",")) return@forEachTopLevel
-            if (word(i + 1) != ".") used.add(word(i))
-            else if (word(i) == "std") used.add(word(i + 2))
+        // A missing ')' must not extend the list into the next declaration.
+        for (i in open + 1 until file.words.size) {
+            val name = word(i)
+            if (name == ")" || name in BloodWords.RESERVED || i in file.declarationHeads || name.startsWith("@")) {
+                if (i < caret) return null
+                break
+            }
+            if (i == editing || !startsTarget(i)) continue
+            if (word(i + 1) != ".") used.add(name)
+            else if (name == "std") used.add(word(i + 2))
         }
+        if (!startsTarget(entry) || (qualified && word(entry) != "std")) return emptyList()
         val names = if (qualified) BloodStd.stdDerives else BloodStd.preludeDerives
         val choices = names.filterNot { it in used }.map { Suggestion(it, snippet = Snippet.Attribute) }
         return if (qualified) choices else choices + Suggestion("std", "namespace", snippet = Snippet.Attribute)
@@ -169,11 +190,11 @@ internal class BloodCompletions(
     }
 
     // A header can include type parameters, a qualified layer name or a default service provider.
-    private fun isDeclarationBody(open: Int): Boolean {
-        if (open in file.functionBodies) return false
+    private fun declarationKeyword(open: Int): String? {
+        if (word(open) != "{" || open in file.functionBodies) return null
         var i = open - 1
         while (i >= 0) {
-            if (i in file.declarationHeads) return true
+            if (i in file.declarationHeads) return word(i)
             when (word(i)) {
                 "}" -> {
                     i = file.enclosingDelimiter(i)
@@ -183,7 +204,7 @@ internal class BloodCompletions(
             }
             i--
         }
-        return false
+        return null
     }
 
     private fun canStartEntry(): Boolean {
@@ -212,8 +233,7 @@ internal class BloodCompletions(
 
     private fun startsItem(i: Int): Boolean {
         val previous = word(i - 1)
-        val boundary = i == 0 || i in file.lineSeparators || previous in listOf("}", ";", ")") || previous.startsWith("@")
-        return boundary && file.enclosingDelimiter(i) < 0
+        return i == 0 || i in file.lineSeparators || previous in listOf("{", "}", ";", ")") || previous.startsWith("@")
     }
 
     private fun expectsType(): Boolean {

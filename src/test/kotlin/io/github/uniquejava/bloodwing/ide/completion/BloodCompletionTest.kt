@@ -729,10 +729,19 @@ class BloodCompletionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testAttributeInlineOnImplementationMethods() {
+        for (owner in listOf("impl Hop for Score", "layer Prices.Test: Prices")) {
+            val method = "$owner { @inl<caret>\nfn get() -> u64 { 1 } }"
+            complete(method, "inline", method.replace("@inl<caret>", "@inline<caret>"))
+        }
+        assertDoesntContain(names("trait Hop { @<caret> fn go(x: Self) -> u64; }"), "inline", "derive")
+    }
+
     fun testAttributeEditingPreservesExistingArguments() {
         for (prefix in listOf("@der<caret>", "@der<caret>ive")) {
             complete("$prefix(Eq, std.Show)\n$student", "derive", "@derive(<caret>Eq, std.Show)\n$student")
         }
+        complete("@der<caret> // display\n(Show)\n$student", "derive", "@derive // display\n(<caret>Show)\n$student")
         complete("@derive(std.Sh<caret>ow, Eq)\n$student", "Show", "@derive(std.Show<caret>, Eq)\n$student")
         complete("@in<caret>line\nfn f() {}", "inline", "@inline<caret>\nfn f() {}")
     }
@@ -749,6 +758,13 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertContainsElements(names("@derive(Eq)\nfn f() { std.<caret> }"), "Vec", "sys")
     }
 
+    fun testAttributeTargetsSeparatedByNewlines() {
+        val targets = names("@derive(Eq\n  std.Show\n  <caret>\n  Hash)\n$student")
+        assertContainsElements(targets, "Copy", "std")
+        assertDoesntContain(targets, "Eq", "Show", "Hash")
+        complete("@derive(Eq\n  std.Sh<caret>", "Show", "@derive(Eq\n  std.Show<caret>")
+    }
+
     fun testAttributeUnfinishedListWhileIndexing() {
         myFixture.configureByText("main.blood", "@derive(Eq, std.<caret>\n$student")
         DumbModeTestUtils.runInDumbModeSynchronously(project) {
@@ -756,6 +772,12 @@ class BloodCompletionTest : BasePlatformTestCase() {
             assertContainsElements(targets, "Show", "Hash", "Json")
             assertDoesntContain(targets, "Eq", "sys", "Student")
         }
+    }
+
+    fun testAttributeMissingParenthesisDoesNotHideLaterStdPaths() {
+        val items = names("@derive(Eq\nstruct Student {}\nfn labels() -> std.<caret> {}")
+        assertContainsElements(items, "Vec", "Option")
+        assertDoesntContain(items, "Show", "Json")
     }
 
     fun testEffectLists() {
@@ -898,6 +920,16 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testAttributePopupAfterCommentBeforeArguments() {
+        myFixture.configureByText("main.blood", "@derive // display\n<caret>")
+        type("(")
+        assertContainsElements(lookup.items.map { it.lookupString }, "Eq", "Show")
+        type("Eq, ")
+        assertDoesntContain(lookup.items.map { it.lookupString }, "Eq")
+        type("Sh\n")
+        myFixture.checkResult("@derive // display\n(Eq, Show<caret>)")
+    }
+
     fun testAttributePopupAfterMultilineDerive() {
         val code = "@derive(\n    Eq, // compare\n    std.Show<caret>\n)\nstruct Point { x: u64 }"
         myFixture.configureByText("main.blood", code)
@@ -944,11 +976,17 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
     fun testAttributePopupCompletesInline() {
         myFixture.configureByText("main.blood", "<caret>\nfn twice(n: u64) -> u64 { n + n }")
         type("@")
-        assertContainsElements(lookup.items.map { it.lookupString }, "derive", "inline")
+        assertEquals(listOf("inline"), lookup.items.map { it.lookupString })
         type("inl")
         assertEquals(listOf("inline"), lookup.items.map { it.lookupString })
         type("\t")
         myFixture.checkResult("@inline<caret>\nfn twice(n: u64) -> u64 { n + n }")
+    }
+
+    fun testAttributePopupBeforeKnownType() {
+        myFixture.configureByText("main.blood", "<caret>\npub struct Student { name: str, score: u64 }")
+        type("@")
+        assertEquals(listOf("derive"), lookup.items.map { it.lookupString })
     }
 
     fun testOpeningBraceOffersRequiredFieldsAndTabVisitsTheirValues() {

@@ -123,14 +123,21 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                     if (item.args == null) return@withInsertHandler
                     if (context.completionChar == '(') context.setAddCompletionChar(false)
                     val text = context.document.charsSequence
-                    var open = end
-                    while (text.getOrNull(open) == ' ' || text.getOrNull(open) == '\t') open++
+                    var open = if (item.snippet == Snippet.Attribute) {
+                        // Blood allows comments and line breaks before an attribute's arguments.
+                        val lexer = BloodLexer()
+                        lexer.start(text, end, text.length, 0)
+                        lexer.skipTrivia()
+                        lexer.tokenStart
+                    } else {
+                        CharArrayUtil.shiftForward(text, end, " \t")
+                    }
                     if (text.getOrNull(open) != '(') {
                         open = end
                         context.document.insertString(open, "()")
                     }
                     val empty = context.document.charsSequence.getOrNull(open + 1) == ')'
-                    val enterArguments = item.args.isNotEmpty() || !empty
+                    val enterArguments = item.snippet == Snippet.Attribute || item.args.isNotEmpty() || !empty
                     context.editor.caretModel.moveToOffset(open + if (enterArguments) 1 else 2)
                     if (item.snippet == Snippet.Attribute) {
                         AutoPopupController.getInstance(context.project).scheduleAutoPopup(context.editor)
@@ -179,22 +186,23 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         if (needsComma) addTextSegment(",")
     }
 
+    private fun BloodLexer.skipTrivia() {
+        while (tokenType == TokenType.WHITE_SPACE || BloodTokenTypes.COMMENTS.contains(tokenType)) advance()
+    }
+
     private fun insertFieldSeparator(context: InsertionContext) {
         val document = context.document
         val end = context.tailOffset
         val lexer = BloodLexer()
         lexer.start(document.charsSequence, context.startOffset, document.textLength, 0)
-        fun nextToken() {
-            do {
-                lexer.advance()
-            } while (lexer.tokenType == TokenType.WHITE_SPACE || BloodTokenTypes.COMMENTS.contains(lexer.tokenType))
-        }
 
         // Tab replaces the rest of the identifier. Enter normally leaves it behind.
         val nameEnd = lexer.tokenEnd
-        nextToken()
+        lexer.advance()
+        lexer.skipTrivia()
         if (lexer.tokenType == BloodTokenTypes.COLON) {
-            nextToken()
+            lexer.advance()
+            lexer.skipTrivia()
             val value = lexer.tokenStart - (nameEnd - end)
             if (nameEnd > end) document.deleteString(end, nameEnd)
             context.editor.caretModel.moveToOffset(value)
@@ -218,9 +226,8 @@ class BloodAutoPopupHandler : TypedHandlerDelegate() {
             val prefix = doc.charsSequence.subSequence(start, end)
             val trigger = when (charTyped) {
                 '{' -> prefix.trimEnd().lastOrNull()?.isNamePart() == true
-                '(' -> prefix.trimEnd().endsWith("@derive")
-                ',' -> inDeriveList(editor, end)
-                else -> effectPrefix.containsMatchIn(prefix) || inDeriveList(editor, end, afterSeparator = true)
+                ' ' -> effectPrefix.containsMatchIn(prefix) || triggersDerive(editor, end, charTyped)
+                else -> triggersDerive(editor, end, charTyped)
             }
             if (!trigger) return Result.CONTINUE
         }
@@ -229,18 +236,22 @@ class BloodAutoPopupHandler : TypedHandlerDelegate() {
     }
 
     // A derive list may span lines. Use the editor's tokens without analysing the file on every space.
-    private fun inDeriveList(editor: Editor, end: Int, afterSeparator: Boolean = false): Boolean {
+    private fun triggersDerive(editor: Editor, end: Int, typed: Char): Boolean {
         val text = editor.document.charsSequence
         val last = CharArrayUtil.shiftBackward(text, end - 1, " \t\r\n")
-        if (last < 0 || (afterSeparator && text[last] !in "(,")) return false
+        if (last < 0 || (typed == ' ' && text[last] !in "(,")) return false
         val token = (editor as? EditorEx)?.highlighter?.createIterator(last) ?: return false
+        var foundOpen = typed == '('
         while (!token.atEnd()) {
-            when (token.tokenType) {
-                BloodTokenTypes.LPAREN -> return text.subSequence(0, token.start).trimEnd().endsWith("@derive")
-                TokenType.WHITE_SPACE, in BloodTokenTypes.COMMENTS, BloodTokenTypes.COMMA, BloodTokenTypes.DOT,
-                BloodTokenTypes.IDENTIFIER, BloodTokenTypes.TYPE_NAME, BloodTokenTypes.CONSTANT -> token.retreat()
+            val kind = token.tokenType
+            when {
+                kind == TokenType.WHITE_SPACE || kind in BloodTokenTypes.COMMENTS -> Unit
+                foundOpen -> return kind == BloodTokenTypes.ATTRIBUTE && text.substring(token.start, token.end) == "@derive"
+                kind == BloodTokenTypes.LPAREN -> foundOpen = true
+                kind == BloodTokenTypes.COMMA || kind == BloodTokenTypes.DOT || text[token.start].isNamePart() -> Unit
                 else -> return false
             }
+            token.retreat()
         }
         return false
     }
