@@ -67,6 +67,10 @@ Development builds stay at `0.1.2` until Bloodwing is stable. To reuse a local I
 
 Use the ZIP for local installation. The release workflow is manual and requires a separate Marketplace listing and credentials for Bloodwing.
 
+## Acknowledgements
+
+Bloodwing grew out of [idea-blood](https://github.com/mhartington/idea-blood) by Mike Hartington. It is now maintained independently by [uniquejava](https://github.com/uniquejava). This project isn't affiliated with or endorsed by the authors of Blood.
+
 ## License
 
-Bloodwing is a fork of [Mike Hartington’s idea-blood](https://github.com/mhartington/idea-blood). The original [MIT license and copyright notice](LICENSE) are included in the plugin JAR. This project isn't affiliated with or endorsed by the authors of Blood.
+The plugin JAR includes the original [MIT license and copyright notice](LICENSE).
