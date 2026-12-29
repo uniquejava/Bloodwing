@@ -6,7 +6,16 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
-- Complete fields, dependency sources and capabilities in `package.blood` and `workspace.blood`. For `toolchain`, Bloodwing suggests the local default or the newest installed version if no default is set.
+- Complete fields, dependency sources and capabilities in `package.blood` and `workspace.blood`. For `toolchain`, Bloodwing suggests your local default or the newest installed version if no default is set.
+
+### Changed
+
+- When you name a struct field, function parameter or variable, completion no longer suggests unrelated functions and keywords. It still offers applicable modifiers, types after `:` and values after `=`.
+
+## [0.3.0] - 2026-12-29
+
+### Added
+
 - Run a Blood package entry or standalone script from the green triangle beside `main` or choose **Current File** in the Run toolbar.
 - Enable **Keep toolbar selection when running from the gutter** in **Settings → Languages & Frameworks → Blood** to keep **Current File** or a selected configuration. By default, Blood follows the IDE's behavior.
 - Type `@` to complete `derive` or `inline`. Inside `@derive(...)`, choose names such as `Eq` and `std.Show`. Already listed targets are omitted.
@@ -16,7 +25,6 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Changed
 
-- Typing a struct field, function parameter or variable name no longer brings up unrelated functions and keywords. Completion still offers applicable modifiers, types after `:` and values after `=`.
 - Typing `{` after a known struct name in an initializer now opens completion with **Fill required fields** selected when required fields are missing. Press Tab to accept or type a field name to complete it individually.
 - Local builds and the shared IDEA run configuration now use the plugin version from `gradle.properties`.
 
