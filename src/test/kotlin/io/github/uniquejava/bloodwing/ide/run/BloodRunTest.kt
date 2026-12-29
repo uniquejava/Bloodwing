@@ -16,6 +16,8 @@ import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.execution.runners.ProgramRunner
 import com.intellij.icons.AllIcons
 import com.intellij.ide.DataManager
+import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.application.runWriteAction
 import com.intellij.openapi.components.service
@@ -43,6 +45,116 @@ class BloodRunTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         withoutServers(testRootDisposable)
+    }
+
+    private fun editorAction(id: String): AnAction {
+        val menu = ActionManager.getInstance().getAction("EditorPopupMenu") as ActionGroup
+        return menu.getChildren(null).single { ActionManager.getInstance().getId(it) == id }
+    }
+
+    fun testRelatedTestsFromSourceWithoutTestsUseItsPath() {
+        withRecordedRuns { manager, launched ->
+            val manifest = myFixture.addFileToProject("my shop/package.blood", """Package { name: "shop", src: "src" }""")
+            val file = myFixture.addFileToProject("my shop/src/item prices.blood", "namespace shop")
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            val action = editorAction("Bloodwing.RunRelatedTests")
+            val event = editorEvent(action)
+            assertEquals("Run Related Tests", event.presentation.text)
+            assertTrue(event.presentation.isEnabledAndVisible)
+            runAction(launched, action)
+            val config = launched.single() as BloodRunConfiguration
+            val xml = Element("configuration")
+            config.writeExternal(xml)
+            val other = myFixture.addFileToProject("my shop/src/other.blood", "namespace shop")
+            myFixture.configureFromExistingVirtualFile(other.virtualFile)
+            val saved = manager.createConfiguration("Prices", config.factory!!).configuration as BloodRunConfiguration
+            saved.readExternal(xml)
+            saved.checkConfiguration()
+            val command = saved.target.commandLine(true, Path.of("blood")) { error("CLI selects related tests") }
+            assertEquals(manifest.virtualFile.parent.path, command.workDirectory.path)
+            assertEquals(listOf("test", file.virtualFile.path), command.parametersList.list)
+        }
+    }
+
+    fun testPackageRunStaysInOneWorkspaceMemberAfterSwitchingEditors() {
+        withRecordedRuns { manager, launched ->
+            myFixture.addFileToProject("workspace.blood", """Workspace { members: ["shop", "other"] }""")
+            val manifest = myFixture.addFileToProject("shop/package.blood", """Package { name: "shop" }""")
+            val source = myFixture.addFileToProject("shop/app.blood", """
+                namespace shop
+                pub fn main() {}
+                test "main" {}
+            """.trimIndent())
+            myFixture.addFileToProject("other/package.blood", """Package { name: "other" }""")
+            val other = myFixture.addFileToProject("other/app.blood", "namespace other")
+            myFixture.configureFromExistingVirtualFile(source.virtualFile)
+            val main = ExecutorAction.getRunConfigsForCurrentFile(source, true).single()
+            val single = ConfigurationContext(source.findElementAt(source.text.indexOf("test "))!!).configuration!!
+            manager.addConfiguration(main)
+            manager.addConfiguration(single)
+            val action = editorAction("Bloodwing.RunAllPackageTests")
+            assertEquals("Run All Package Tests", editorEvent(action).presentation.text)
+            for (run in listOf(editorAction("Bloodwing.RunRelatedTests"), action)) {
+                assertTrue(editorEvent(run).presentation.isEnabledAndVisible)
+                runAction(launched, run)
+                val target = (launched.last() as BloodRunConfiguration).target
+                expectException(ExecutionException::class.java) {
+                    target.commandLine(false, Path.of("blood")) { error("Untrusted") }
+                }
+                expectException(ExecutionException::class.java) {
+                    target.commandLine(true, null) { error("Not installed") }
+                }
+            }
+            val pkg = launched.last() as BloodRunConfiguration
+            val xml = Element("configuration")
+            pkg.writeExternal(xml)
+            myFixture.configureFromExistingVirtualFile(other.virtualFile)
+            runAction(launched, action)
+            val saved = manager.createConfiguration("Shop tests", main.factory).configuration as BloodRunConfiguration
+            saved.readExternal(xml)
+            saved.checkConfiguration()
+            val command = saved.target.commandLine(true, Path.of("blood")) { error("No single test lookup") }
+            assertEquals(manifest.virtualFile.parent.path, command.workDirectory.path)
+            assertEquals(listOf("test", "."), command.parametersList.list)
+            assertEquals(5, (launched + main.configuration + single.configuration)
+                .map { (it as BloodRunConfiguration).target }.distinct().size)
+            myFixture.configureFromExistingVirtualFile(source.virtualFile)
+            runAction(launched, action)
+            assertSame(pkg, launched.last())
+        }
+    }
+
+    fun testRelatedConfigurationCannotBecomeAnUnrestrictedRun() {
+        withRecordedRuns { _, launched ->
+            myFixture.addFileToProject("shop/package.blood", """Package { name: "shop" }""")
+            val source = myFixture.addFileToProject("shop/prices.blood", "namespace shop")
+            myFixture.configureFromExistingVirtualFile(source.virtualFile)
+            runAction(launched, editorAction("Bloodwing.RunRelatedTests"))
+            val saved = launched.single() as BloodRunConfiguration
+            val target = saved.target
+            for (invalid in listOf(".", target.directory, "", "--help")) {
+                saved.target = target.copy(entry = invalid)
+                expectException(RuntimeConfigurationError::class.java) { saved.checkConfiguration() }
+                expectException(ExecutionException::class.java) {
+                    saved.target.commandLine(true, Path.of("blood")) { error("No lookup") }
+                }
+            }
+        }
+    }
+
+    fun testPackageActionsHiddenOutsidePackageSources() {
+        val actions = listOf(editorAction("Bloodwing.RunRelatedTests"), editorAction("Bloodwing.RunAllPackageTests"))
+        val manifest = myFixture.addFileToProject("shop/package.blood", """
+            Package { name: "shop", src: "src", unloaded: ["src/excluded.blood"] }
+        """.trimIndent())
+        val files = listOf(manifest) + listOf("script.blood", "shop/tool.blood", "shop/src/excluded.blood", "shop/src/other.txt")
+            .map { myFixture.addFileToProject(it, "namespace shop") }
+        for (file in files) {
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            for (action in actions) {
+                assertFalse(file.name, editorEvent(action).presentation.isVisible)
+            }
+        }
     }
 
     fun testSingleTestInMixedFileKeepsCurrentFileForMain() {
@@ -174,14 +286,14 @@ class BloodRunTest : BasePlatformTestCase() {
             manager.addConfiguration(saved)
             val run = gutterRunAction()
             repeat(2) {
-                runFromGutter(launched, run)
+                runAction(launched, run)
                 assertSame(saved.configuration, launched.last())
                 assertSame(main, manager.selectedConfiguration)
             }
             val sameName = file.findElementAt(file.text.indexOf("test "))!!
             val test = ConfigurationContext(sameName).configuration!!.configuration as BloodRunConfiguration
             assertEquals("mixed.main", test.target.entry)
-            assertTrue(test.target.isTest)
+            assertEquals(BloodRunKind.TEST, test.target.kind)
         }
     }
 
@@ -324,7 +436,7 @@ class BloodRunTest : BasePlatformTestCase() {
             myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
             val run = gutterRunAction()
             toggleKeepToolbarSelection(true)
-            runFromGutter(launched, run)
+            runAction(launched, run)
             assertEquals("hello.blood", launched.single().name)
             assertNull(manager.selectedConfiguration)
 
@@ -348,8 +460,8 @@ class BloodRunTest : BasePlatformTestCase() {
             manager.selectedConfiguration = fixed
             myFixture.configureByText("other.blood", "pub fn <caret>main() {}")
             val run = gutterRunAction()
-            runFromGutter(launched, run)
-            runFromGutter(launched, run)
+            runAction(launched, run)
+            runAction(launched, run)
             assertEquals(listOf("other.blood", "other.blood"), launched.map { it.name })
             assertEquals(2, manager.getConfigurationSettingsList(fixed.type).size)
             assertSame(fixed, manager.selectedConfiguration)
@@ -371,7 +483,7 @@ class BloodRunTest : BasePlatformTestCase() {
             manager.selectedConfiguration = fixed
             repeat(AdvancedSettings.getInt("temporary.configurations.limit")) { index ->
                 myFixture.configureByText("lesson$index.blood", "pub fn <caret>main() {}")
-                runFromGutter(launched, gutterRunAction())
+                runAction(launched, gutterRunAction())
                 assertSame(fixed, manager.selectedConfiguration)
             }
         }
@@ -409,10 +521,10 @@ class BloodRunTest : BasePlatformTestCase() {
         }
     }
 
-    private fun runFromGutter(launched: List<RunProfile>, run: AnAction) {
+    private fun runAction(launched: List<RunProfile>, run: AnAction) {
         val count = launched.size
         run.actionPerformed(editorEvent(run))
-        PlatformTestUtil.waitWithEventsDispatching("No gutter run", { launched.size > count }, 10)
+        PlatformTestUtil.waitWithEventsDispatching("No run launched", { launched.size > count }, 10)
     }
 
     private fun withRecordedRuns(test: (RunManager, List<RunProfile>) -> Unit) {

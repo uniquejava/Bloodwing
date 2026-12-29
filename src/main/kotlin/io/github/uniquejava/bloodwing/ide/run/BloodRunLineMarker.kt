@@ -65,7 +65,7 @@ internal fun PsiFile.testTarget(offset: Int): BloodRunTarget? {
     val document = viewProvider.document ?: return null
     val name = BloodAnalysis.current(document, source.url).testNames[offset] ?: return null
     val directory = source.bloodSources()?.packageDir ?: return null
-    return BloodRunTarget(directory.path, name, isTest = true)
+    return BloodRunTarget(directory.path, name, BloodRunKind.TEST)
 }
 
 internal fun PsiFile.mainTargets(): Map<Int, BloodRunTarget> {

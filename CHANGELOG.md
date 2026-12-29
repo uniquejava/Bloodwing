@@ -7,6 +7,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 ### Added
 
 - Run a single named Blood test from the green triangle beside `test` in a package source. Use the Run window to see the result, stop the test or rerun it.
+- Right-click a Blood package source and choose **Run Related Tests** for that file or **Run All Package Tests** for its package, even in a multi-package workspace.
 
 ## [0.3.1] - 2026-12-29
 

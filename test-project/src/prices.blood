@@ -1,5 +1,9 @@
 namespace shop
 
+// Right-click here and choose Run Related Tests. Blood 0.0.26 picks two tests from shop_tests.blood.
+// Switch to shop.blood and rerun. Expect the same two. Run Related Tests there picks 8 direct and 5 related.
+// Try Run Related Tests in shop_tests.blood for 5 tests, or Run All Package Tests in any of the three for 17.
+
 // In shop_tests.blood, Prices. should offer just cents(sku: str) returning u64.
 /// Where prices come from. `Prices.Fixed` is used when nothing else is provided.
 pub service Prices default Prices.Fixed {

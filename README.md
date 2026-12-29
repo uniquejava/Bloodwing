@@ -37,11 +37,13 @@ Install the Blood toolchain for diagnostics, hover information, and navigation. 
 
 Install the Blood toolchain and open a trusted project. Select **Current File** in the toolbar and click **Run** to run the active file. To run a specific entry point, click the green triangle next to `main` and choose **Run**. The Run tool window shows output and lets you stop or rerun the program.
 
-To run one test, click the triangle beside `test` in a package source. Try “too many is refused” in [shop_tests.blood](test-project/src/shop_tests.blood). The Run window should show `picked=1`. After renaming a test, run it from the gutter again to select its new name.
-
 By default, the triangle follows the IDE's run configuration behavior. To keep **Current File** or a selected configuration in the toolbar, enable **Keep toolbar selection when running from the gutter** under **Settings → Languages & Frameworks → Blood**. This applies to Blood in all projects in this IDE.
 
 Try [shop.blood](test-project/src/shop.blood). Both actions run `blood run shop.main` from the package directory. If a package file declares several entry points, use the triangle beside the one you want. Outside a package, Bloodwing passes the script path to `blood run`.
+
+To run one test, click the triangle beside `test` in a package source. Try “too many is refused” in [shop_tests.blood](test-project/src/shop_tests.blood). The Run window should show `picked=1`. After renaming a test, run it from the gutter again to select its new name.
+
+Right-click in a package source and choose **Run Related Tests** to let Blood select tests for that file, including tests in other files. Try [prices.blood](test-project/src/prices.blood). **Run All Package Tests** runs only the package that owns the file, even in a workspace.
 
 ## Development
 

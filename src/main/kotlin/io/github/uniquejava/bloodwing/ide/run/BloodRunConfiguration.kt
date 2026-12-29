@@ -28,6 +28,7 @@ import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
 import io.github.uniquejava.bloodwing.BloodFileType
 import io.github.uniquejava.bloodwing.toolchain.findBlood
+import java.io.File
 import java.nio.file.Path
 
 class BloodRunConfigurationType : SimpleConfigurationType(
@@ -41,9 +42,34 @@ class BloodRunOptions : LocatableRunConfigurationOptions() {
     var directory by string()
     var entry by string()
     var isTest by property(false)
+    var kind by enum(BloodRunKind.PROGRAM)
 }
 
-internal data class BloodRunTarget(val directory: String, val entry: String, val isTest: Boolean = false) {
+enum class BloodRunKind(val entryLabel: String?) {
+    PROGRAM("Entry or script"),
+    TEST("Qualified test name"),
+    RELATED("Source file"),
+    PACKAGE(null),
+}
+
+internal data class BloodRunTarget(val directory: String, val entry: String, val kind: BloodRunKind = BloodRunKind.PROGRAM) {
+    val displayName: String
+        get() = when (kind) {
+            BloodRunKind.PROGRAM -> entry.substringAfterLast('/')
+            BloodRunKind.TEST -> "Test $entry"
+            BloodRunKind.PACKAGE -> "All tests in ${directory.substringAfterLast('/')}"
+            BloodRunKind.RELATED -> "Tests related to ${entry.substringAfterLast('/')}"
+        }
+
+    fun validationError(): String? = when {
+        directory.isBlank() -> "Specify the working directory."
+        kind == BloodRunKind.PROGRAM && (entry.isBlank() || entry.startsWith('-')) -> "Specify a Blood entry or script."
+        kind == BloodRunKind.TEST && entry.isEmpty() -> "Specify a Blood test name."
+        kind == BloodRunKind.RELATED && !File(entry).run { isAbsolute && isFile && extension == "blood" } ->
+            "Specify the absolute path to a Blood source file."
+        else -> null
+    }
+
     fun commandLine(
         trusted: Boolean,
         executable: Path?,
@@ -51,8 +77,14 @@ internal data class BloodRunTarget(val directory: String, val entry: String, val
     ): GeneralCommandLine {
         if (!trusted) throw ExecutionException("Trust the project to run Blood.")
         if (executable == null) throw ExecutionException("Install the Blood toolchain or add blood to PATH.")
+        validationError()?.let { throw ExecutionException(it) }
         fun command() = GeneralCommandLine(executable.toString()).withWorkingDirectory(Path.of(directory))
-        if (!isTest) return command().withParameters("run", entry)
+        when (kind) {
+            BloodRunKind.PROGRAM -> return command().withParameters("run", entry)
+            BloodRunKind.PACKAGE -> return command().withParameters("test", ".")
+            BloodRunKind.RELATED -> return command().withParameters("test", entry)
+            BloodRunKind.TEST -> Unit
+        }
 
         val filter = if (entry.startsWith('-')) listOf("-k=$entry") else listOf("-k", entry)
         fun test(selector: String) = command().withParameters("test", selector, "--exact").withParameters(filter)
@@ -97,24 +129,22 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
     override fun getOptions() = super.getOptions() as BloodRunOptions
 
     internal var target: BloodRunTarget
-        get() = BloodRunTarget(options.directory.orEmpty(), options.entry.orEmpty(), options.isTest)
+        get() = BloodRunTarget(
+            options.directory.orEmpty(), options.entry.orEmpty(),
+            if (options.isTest) BloodRunKind.TEST else options.kind,
+        )
         set(value) {
             options.directory = value.directory
             options.entry = value.entry
-            options.isTest = value.isTest
+            options.isTest = false // Older single-test configurations used this flag.
+            options.kind = value.kind
         }
 
-    override fun suggestedName() = if (target.isTest) "Test ${target.entry}" else target.entry.substringAfterLast('/')
-    override fun getConfigurationEditor(): SettingsEditor<BloodRunConfiguration> = BloodRunEditor(target.isTest)
+    override fun suggestedName() = target.displayName
+    override fun getConfigurationEditor(): SettingsEditor<BloodRunConfiguration> = BloodRunEditor(target.kind)
 
     override fun checkConfiguration() {
-        val (directory, entry, isTest) = target
-        if (directory.isBlank()) throw RuntimeConfigurationError("Specify the working directory.")
-        if (isTest) {
-            if (entry.isEmpty()) throw RuntimeConfigurationError("Specify a Blood test name.")
-        } else if (entry.isBlank() || entry.startsWith('-')) {
-            throw RuntimeConfigurationError("Specify a Blood entry or script.")
-        }
+        target.validationError()?.let { throw RuntimeConfigurationError(it) }
     }
 
     private fun listTests(command: GeneralCommandLine): String {
@@ -142,13 +172,13 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
     }
 }
 
-private class BloodRunEditor(private val isTest: Boolean) : SettingsEditor<BloodRunConfiguration>() {
+private class BloodRunEditor(private val kind: BloodRunKind) : SettingsEditor<BloodRunConfiguration>() {
     private val directory = JBTextField()
     private val entry = JBTextField()
 
     override fun createEditor() = FormBuilder.createFormBuilder()
         .addLabeledComponent("Working directory", directory)
-        .addLabeledComponent(if (isTest) "Qualified test name" else "Entry or script", entry)
+        .apply { kind.entryLabel?.let { addLabeledComponent(it, entry) } }
         .panel
 
     override fun resetEditorFrom(configuration: BloodRunConfiguration) {
@@ -157,6 +187,6 @@ private class BloodRunEditor(private val isTest: Boolean) : SettingsEditor<Blood
     }
 
     override fun applyEditorTo(configuration: BloodRunConfiguration) {
-        configuration.target = BloodRunTarget(directory.text, entry.text, isTest)
+        configuration.target = BloodRunTarget(directory.text, entry.text, kind)
     }
 }

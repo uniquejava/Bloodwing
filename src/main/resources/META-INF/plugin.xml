@@ -24,6 +24,7 @@
             <li>A <i>New | Blood File</i> action that fills in the package's namespace</li>
             <li>Run a Blood program from the gutter next to <code>main</code> or the Run toolbar</li>
             <li>Run a single test from the gutter next to <code>test</code> in a Blood package</li>
+            <li>Run related tests or all tests in the current Blood package from the editor context menu</li>
             <li>Error highlighting, hover information and navigation through the Blood language server</li>
         </ul>
         <h3>Running programs and using the language server</h3>
@@ -83,6 +84,14 @@
     <actions>
         <action id="Bloodwing.NewFile" class="io.github.uniquejava.bloodwing.ide.actions.NewBloodFileAction">
             <add-to-group group-id="NewGroup" anchor="after" relative-to-action="NewFile"/>
+        </action>
+        <action id="Bloodwing.RunRelatedTests" class="io.github.uniquejava.bloodwing.ide.run.RunRelatedTestsAction"
+                text="Run Related Tests" icon="AllIcons.Actions.Execute">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="Bloodwing.RunAllPackageTests" class="io.github.uniquejava.bloodwing.ide.run.RunAllPackageTestsAction"
+                text="Run All Package Tests" icon="AllIcons.Actions.Execute">
+            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="Bloodwing.RunRelatedTests"/>
         </action>
     </actions>
 </idea-plugin>
