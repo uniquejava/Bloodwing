@@ -1,6 +1,13 @@
 package dev.mhartington.blood
 
-internal enum class Snippet { EFFECT_KEYWORD, EFFECT_VALUE, PRINT_LINE }
+internal const val PRINT_LINE_TEMPLATE = "std.sys.Stdio.write_out(\"…\\n\")?"
+
+internal enum class Snippet(val output: String? = null) {
+    EFFECT_KEYWORD, EFFECT_VALUE, MAIN, HELLO_WORLD,
+    PRINT_LINE(PRINT_LINE_TEMPLATE),
+    PRINT("std.sys.Stdio.write_out(\"…\")?"),
+    PRINT_ERROR("std.sys.Stdio.eprintln(\"…\")"),
+}
 
 /** Null args denotes a value, empty args a call with no explicit parameters. */
 internal data class Suggestion(

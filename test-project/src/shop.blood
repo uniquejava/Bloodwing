@@ -50,10 +50,30 @@ pub fn describe(l: Line) -> str {
     "${l.qty} x ${l.sku} ($paid)"
 }
 
-pub fn main() needs { std.sys.Stdio, Prices } fails { std.sys.IoError } {
-    let lines: Vec<Line> = [Line { sku: "tea", qty: 2 }, Line { sku: "mug", status: .Paid(7) }]
-    for l in lines { std.sys.Stdio.write_out("${describe(l)}\n")? }
-    std.sys.Stdio.write_out("total: $$${total(lines) / 100}\n")?
+// Select the entire main declaration, including its body, before trying either shortcut.
+// Type main and press Enter for an indented body, or hw and Tab to select Hello World.
+// Press Tab to finish the message, then undo the edit to restore the shop's only entry point.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let tea = Line { sku: "tea", qty: 2 }
+    let mug = Line { sku: "mug", status: .Paid(7) }
+    let cart: Vec<Line> = [tea, mug]
+    let count = item_count(cart)
+    std.sys.Stdio.write_out("Items: $count\n")?
+
+    for line in cart { std.sys.Stdio.write_out("${describe(line)}\n")? }
+    provide { Prices.Fixed } {
+        std.sys.Stdio.write_out("total: $$${total(cart) / 100}\n")?
+    }
+}
+
+priv fn item_count(cart: Vec<Line>) -> u64 {
+    let count: u64 = 0
+    for line in cart { count += line.qty }
+    count
+}
+
+test "count the units in each cart line" {
+    assert item_count([Line { sku: "tea", qty: 2 }, Line { sku: "mug" }]) == 3
 }
 
 // Basic Completion: try each edit separately, then undo it.
@@ -125,14 +145,25 @@ test "fill required fields" {
 
 // Replace the whole needs clause with ne and accept needs. Choose std.sys.Stdio in the braces.
 // In the body, try std. then sys. then Stdio. to see write_out and its parameter.
-// Or clear the line, type p and press Enter. Type $sku and press Tab to finish the call.
+// Retype the three calls with soutn, sout (or p), and serr. Accept each with Enter or Tab.
+// Type the message inside the quotes and press Tab. Only sout inserts a literal \n.
 priv fn print_sku(sku: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("SKU: ")?
     std.sys.Stdio.write_out("$sku\n")?
+    std.sys.Stdio.eprintln("Low stock: $sku")
 }
 
-test "print one SKU per line" {
+test "keep the label and SKU together and send the warning to stderr" {
     provide { std.sys.Stdio.Capture } {
         print_sku("tea")?
-        assert std.sys.Stdio.Capture.stdout_text()? == "tea\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "SKU: tea\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "Low stock: tea\n"
+    }
+}
+
+test "hw prints Hello World on its own line" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.write_out("Hello World\n")?
+        assert std.sys.Stdio.Capture.stdout_text()? == "Hello World\n"
     }
 }

@@ -52,7 +52,7 @@ class BloodLineIndentProvider : LineIndentProvider {
                 in OPENERS -> {
                     if (depth == 0) {
                         val outer = indentOf(iterator.start)
-                        return if (startsWithCloser) outer else outer + oneLevel(project)
+                        return if (startsWithCloser) outer else outer + bloodIndent(project)
                     }
                     depth--
                     if (depth == 0 && iterator.start < reference) {
@@ -65,13 +65,13 @@ class BloodLineIndentProvider : LineIndentProvider {
         return indentOf(reference)
     }
 
-    private fun oneLevel(project: Project): String {
-        val options = CodeStyle.getSettings(project).getIndentOptions(BloodFileType.INSTANCE)
-        return if (options.USE_TAB_CHARACTER) "\t" else " ".repeat(options.INDENT_SIZE)
-    }
-
     private companion object {
         val OPENERS = TokenSet.create(T.LBRACE, T.LPAREN, T.LBRACKET, T.INTERPOLATION_START)
         val CLOSERS = TokenSet.create(T.RBRACE, T.RPAREN, T.RBRACKET, T.INTERPOLATION_END)
     }
+}
+
+internal fun bloodIndent(project: Project): String {
+    val options = CodeStyle.getSettings(project).getIndentOptions(BloodFileType.INSTANCE)
+    return if (options.USE_TAB_CHARACTER) "\t" else " ".repeat(options.INDENT_SIZE)
 }

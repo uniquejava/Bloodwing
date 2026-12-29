@@ -7,6 +7,13 @@ private val unresolved = Regex("""\b[TKVE_]\b""")
 private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
 private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
 private val effectClauses = setOf("needs", "fails")
+private val entryPoints = listOf(Suggestion("main", snippet = Snippet.MAIN), Suggestion("hw", snippet = Snippet.HELLO_WORLD))
+private val outputs = listOf(
+    Suggestion("sout", snippet = Snippet.PRINT_LINE),
+    Suggestion("soutn", snippet = Snippet.PRINT),
+    Suggestion("serr", snippet = Snippet.PRINT_ERROR),
+    Suggestion("p", snippet = Snippet.PRINT_LINE),
+)
 
 /** A per-request snapshot. Keep incomplete expressions local and never consult the index or disk. */
 internal class BloodCompletions(source: CharSequence, start: Int) {
@@ -180,10 +187,30 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             Suggestion(name, snippet = if (expand) Snippet.EFFECT_KEYWORD else null)
         }
         val ordinary = items.distinctBy { it.name }.filter { it.name.isNotEmpty() }
-        if (word(caret) != "p" || caret != editedWord || binding("std") != null || names.any { it.name == "p" }) return ordinary
+        if (caret != editedWord) return ordinary
+        // The popup starts with the first character. IDEA filters these candidates as the user types.
+        if (open < 0) {
+            val entry = entryPoints.firstOrNull { it.name.startsWith(word(caret)) } ?: return ordinary
+            if (!canStartEntry() || (entry.name == "hw" && entry.name in globals)) return ordinary
+            return ordinary.filterNot { it.name == entry.name } + entry
+        }
+        if (binding("std") != null) return ordinary
         if (word(open) != "{" || word(open - 2) in listOf("struct", "enum", "service", "trait", "bundle")) return ordinary
         if (previous !in listOf("{", ";", "=>") && lastLineSeparator != caret) return ordinary
-        return ordinary + Suggestion("p", snippet = Snippet.PRINT_LINE)
+        if (caret + 1 !in lineSeparators && word(caret + 1) !in listOf("", "}", ";", ",")) return ordinary
+        return ordinary + outputs.filter { output ->
+            output.name.startsWith(word(caret)) && names.none { it.name == output.name }
+        }
+    }
+
+    private fun canStartEntry(): Boolean {
+        if (inSignature || (caret != 0 && lastLineSeparator != caret && word(caret - 1) != ";")) return false
+        if (caret != words.lastIndex && caret + 1 !in lineSeparators) return false
+        // Check both sides, including unfinished declarations that readFunction cannot index yet.
+        return words.indices.none { i ->
+            word(i) == "fn" && (word(i + 1) == "main" || word(i + 1) == "r#main") &&
+                word(i + 2) != "." && enclosingDelimiter(i) < 0
+        }
     }
 
     private fun effects(clause: String): List<Suggestion> {

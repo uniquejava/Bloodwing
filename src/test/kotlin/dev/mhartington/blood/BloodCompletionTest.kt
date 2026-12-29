@@ -505,6 +505,39 @@ class BloodCompletionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testEntryOnlyAtTopLevelDeclarationBoundaries() {
+        for (position in listOf(
+            "fn f() { # }", "test \"shop\" { # }", "struct Row { # }", "service Shop { # }",
+            "// #", "const TEXT = \"#\"", "const TEXT = \"\${#}\"", "const TEXT = \"\${if true { # }}\"",
+            "shop.#", "fn f(x: #) {}", "fn f() -> #", "pub fn #", "priv struct #", "namespace #",
+            "const VALUE =\n#", "fn f()\n#", "fn f() needs { Shop }\n#", "#()", "#.name",
+        )) {
+            for (key in listOf("main", "hw")) {
+                val code = position.replace("#", "$key<caret>")
+                assertNoTemplate(code, key)
+            }
+        }
+    }
+
+    private fun assertNoTemplate(code: String, key: String) {
+        assertFalse(code, key in names(code))
+        // Basic Completion may auto-insert a single match without showing a lookup.
+        myFixture.checkResult(code)
+    }
+
+    fun testEntrySkipsExistingMainButKeepsCalls() {
+        val main = "pub fn main() {}"
+        for (code in listOf("$main\n#", "#\n$main")) {
+            assertNoTemplate(code.replace("#", "hw<caret>"), "hw")
+            complete(code.replace("#", "main<caret>"), "main", code.replace("#", "main()<caret>"))
+        }
+        complete("$main\nfn f() { mai<caret> }", "main", "$main\nfn f() { main()<caret> }")
+        assertNoTemplate("hw<caret>\npriv fn main(", "hw")
+        val other = "// fn main()\nconst TEXT = \"fn main\"\nservice App { fn main() }\nfn App.main() {}\n"
+        complete(other + "main<caret>", "main", other + "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    <caret>\n}")
+        complete("fn hw() {}\nhw<caret>", "hw", "fn hw() {}\nhw()<caret>")
+    }
+
     fun testPrintTemplateRespectsContext() {
         val header = "struct Row { name: str }\nfn f(s: str) { "
         for (line in listOf("s.p", "let x: p", "Row { p", "let p", "foo(p", "// p", "\"p", "let std = s\np")) {
@@ -514,6 +547,24 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertFalse("p" in names("struct Record { p<caret> }"))
         assertFalse("p" in names("fn f() needs { p<caret> }"))
         complete("fn f(p: str) { p<caret> }", "p", "fn f(p: str) { p<caret> }")
+    }
+
+    fun testPrintTemplatesLeaveNamesAlone() {
+        for (key in listOf("sout", "soutn", "serr")) {
+            for (position in listOf(
+                "namespace shop\n#", "struct Row { # }", "fn f() needs { # }",
+                "fn f() { // #\n}", "fn f() { \"#\" }", "fn f() { let x: # }", "fn f() { x.# }",
+                "fn f() { let # }", "fn f() { call(#) }", "fn f(std: str) { # }", "fn f() { #_count }",
+                "fn f() { #() }", "fn f() { #.len() }",
+            )) {
+                assertNoTemplate(position.replace("#", "$key<caret>"), key)
+            }
+            for (code in listOf("fn f($key: str) { $key<caret> }", "fn f() { let $key = 1\n$key<caret> }")) {
+                complete(code, key, code)
+            }
+            val call = "fn $key() {}\nfn f() { $key<caret> }"
+            complete(call, key, call.replace("<caret>", "()<caret>"))
+        }
     }
 
     fun testNamesAndConstructors() {
@@ -526,6 +577,32 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    private val entry = "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    "
+
+    fun testMainPopupBetweenDeclarations() {
+        val code = "namespace shop\n\npriv fn price() -> u64 { 5 }\n// Start here\n<caret>\n\npriv struct Line {}"
+        for (accept in listOf("\n", "\t")) {
+            myFixture.configureByText("shop.blood", code)
+            type("main")
+            assertEquals("main", lookup.currentItem?.lookupString)
+            type(accept)
+            myFixture.checkResult(code.replace("<caret>", "$entry<caret>\n}"))
+        }
+    }
+
+    fun testHelloWorldSelectsOnlyTheMessage() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val header = "namespace shop\n\n"
+        for (accept in listOf("\n", "\t")) {
+            myFixture.configureByText("shop.blood", "$header<caret>")
+            type("hw$accept")
+            val output = "$header${entry}std.sys.Stdio.write_out(\""
+            myFixture.checkResult("${output}<selection>Hello World</selection>\\n\")?\n}")
+            type("Hello shop\t")
+            myFixture.checkResult("${output}Hello shop\\n\")?\n}<caret>")
+        }
+    }
+
     fun testStdPopupThroughWriteOut() {
         val code = "fn f() { std<caret> }"
         myFixture.configureByText("main.blood", code)
@@ -576,6 +653,34 @@ class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
         myFixture.configureByText("main.blood", "fn f() { <caret> }")
         type("std.sys.Stdio.write_o\n")
         myFixture.checkResult("fn f() { std.sys.Stdio.write_out(<caret>) }")
+    }
+
+    fun testMainToFirstPrint() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        myFixture.configureByText("shop.blood", "namespace shop\n\n<caret>")
+        type("main\nsout\tHello World\t")
+        myFixture.checkResult("namespace shop\n\n${entry}std.sys.Stdio.write_out(\"Hello World\\n\")?<caret>\n}")
+    }
+
+    fun testOutputPopupAndTabStops() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = "fn show() {\n    let count = 3\n    <caret>\n    done()\n}"
+        for ((key, statement) in listOf(
+            "sout" to "std.sys.Stdio.write_out(\"<caret>\\n\")?",
+            "soutn" to "std.sys.Stdio.write_out(\"<caret>\")?",
+            "serr" to "std.sys.Stdio.eprintln(\"<caret>\")",
+        )) {
+            for (accept in listOf("\n", "\t")) {
+                myFixture.configureByText("shop.blood", code)
+                type(key)
+                if (key == "sout") assertEquals(listOf("sout", "soutn"), lookup.items.take(2).map { it.lookupString })
+                assertEquals(key, lookup.currentItem?.lookupString)
+                type(accept)
+                myFixture.checkResult(code.replace("<caret>", statement))
+                type("items\t")
+                myFixture.checkResult(code.replace("<caret>", statement.replace("<caret>", "items") + "<caret>"))
+            }
+        }
     }
 
     fun testPrintLinePopup() {

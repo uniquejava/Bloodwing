@@ -17,6 +17,9 @@ import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiFile
 import com.intellij.psi.TokenType
+import dev.mhartington.blood.editor.bloodIndent
+
+private const val MAIN_SIGNATURE = "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError }"
 
 class BloodCompletionContributor : CompletionContributor(), DumbAware {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
@@ -32,10 +35,22 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
-            if (item.snippet == Snippet.PRINT_LINE) {
-                val print = element.withTailText("  std.sys.Stdio.write_out(\"…\\n\")?", false)
-                    .withInsertHandler { context, _ -> printLine(context) }
-                matches.addElement(PrioritizedLookupElement.withPriority(print, 1.0))
+            if (item.snippet == Snippet.MAIN || item.snippet == Snippet.HELLO_WORLD) {
+                val hello = item.snippet == Snippet.HELLO_WORLD
+                val preview = if (hello) "pub fn main() { … Hello World … }" else MAIN_SIGNATURE
+                element = element.withTailText("  $preview", true).withInsertHandler { context, _ ->
+                    entryPoint(context, hello)
+                }
+            } else if (item.snippet?.output != null) {
+                val output = item.snippet.output
+                val print = element.withTailText("  $output", false).withInsertHandler { context, _ ->
+                    if (acceptsTemplate(context)) startTemplate(context) {
+                        addOutput(output, "")
+                        addEndVariable()
+                    }
+                }
+                val priority = if (item.snippet == Snippet.PRINT_LINE) 1.0 else 0.0
+                matches.addElement(PrioritizedLookupElement.withPriority(print, priority))
                 continue
             } else if (item.snippet == Snippet.EFFECT_VALUE) {
                 val wrapped = "{ " + item.name + " }"
@@ -87,15 +102,26 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         manager.startTemplate(context.editor, template)
     }
 
-    private fun printLine(context: InsertionContext) {
-        if (context.completionChar != Lookup.NORMAL_SELECT_CHAR && context.completionChar != Lookup.REPLACE_SELECT_CHAR) return
+    private fun acceptsTemplate(context: InsertionContext) = when (context.completionChar) {
+        Lookup.NORMAL_SELECT_CHAR, Lookup.REPLACE_SELECT_CHAR, Lookup.AUTO_INSERT_SELECT_CHAR -> true
+        else -> false
+    }
+
+    private fun entryPoint(context: InsertionContext, hello: Boolean) {
+        if (!acceptsTemplate(context)) return
         startTemplate(context) {
-            addTextSegment("std.sys.Stdio.write_out(\"")
-            addVariableSegment("message")
-            addVariable("message", "", "\"\"", true)
-            addTextSegment("\\n\")?")
-            addEndVariable()
+            addTextSegment("$MAIN_SIGNATURE {\n" + bloodIndent(context.project))
+            if (hello) addOutput(PRINT_LINE_TEMPLATE, "Hello World") else addEndVariable()
+            addTextSegment("\n}")
+            if (hello) addEndVariable()
         }
+    }
+
+    private fun Template.addOutput(output: String, message: String) {
+        addTextSegment(output.substringBefore('…'))
+        addVariableSegment("message")
+        addVariable("message", "", "\"$message\"", true)
+        addTextSegment(output.substringAfter('…'))
     }
 
     private fun fillFields(context: InsertionContext, fields: List<String>) = startTemplate(context) {

@@ -6,15 +6,17 @@
 
 <p align="center"><a href="https://github.com/anomalyco/blood">Blood</a> language support for JetBrains IDEs 2025.3 and later.</p>
 
-![Bloodwing in IntelliJ IDEA showing syntax highlighting, an inferred Map type, and completion suggestions for p](docs/images/bloodwing.png)
+![IntelliJ IDEA showing a Blood main function, inferred types for cart items and their count, and the sout and soutn completions](docs/images/bloodwing.png)
 
-<p align="center"><sub>Development preview · Type hints and <code>p</code> completion for printing a line</sub></p>
+<p align="center"><sub>Type <code>sout</code> to print the item count on its own line, or <code>soutn</code> to skip the newline.</sub></p>
 
 ## Features
 
 These features work without the Blood toolchain.
 
-- **Code completion** suggests names, types, and members from the current file. It follows chained calls and can fill all required struct fields in one step. It also completes `std` paths, `needs` services, and `fails` error types. Complete `p` to insert a print statement.
+- **Code completion** suggests names, types, and members from the current file. It follows chained calls and can fill all required struct fields in one step. It also completes `std` paths, `needs` services, and `fails` error types.
+- **Entry points** work at file scope when the file has no `main` function. Type `main` for an empty body or `hw` for Hello World with the message selected.
+- **Print statements** send a line to stdout with `sout` (or `p`), omit the newline with `soutn`, or send a line to stderr with `serr`. Accept with Enter or Tab, type the message, then press Tab to finish.
 - **Type hints** show inferred types alongside unannotated `let` bindings.
 - **Syntax highlighting** covers nested string interpolation. The editor also supports folding, comment toggling, and bracket pairing.
 - **Formatting** works on a selection or an entire file with the IDE’s **Reformat Code** action.

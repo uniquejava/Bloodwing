@@ -6,15 +6,17 @@
 
 <p align="center">为 JetBrains IDE 提供 <a href="https://github.com/anomalyco/blood">Blood</a> 语言支持，适用于 2025.3 及更高版本。</p>
 
-![IntelliJ IDEA 中的 Bloodwing 显示语法高亮、推断出的 Map 类型和输入 p 后的补全列表](docs/images/bloodwing.png)
+![IntelliJ IDEA 中的 Blood main 函数、购物车商品和总件数的类型提示，以及 sout 和 soutn 补全候选](docs/images/bloodwing.png)
 
-<p align="center"><sub>开发版预览 · 变量类型提示与 <code>p</code> 打印语句补全</sub></p>
+<p align="center"><sub>输入 <code>sout</code> 打印购物车总件数并换行，输入 <code>soutn</code> 则不换行。</sub></p>
 
 ## 功能
 
 无需安装 Blood 工具链，即可使用以下功能。
 
-- **代码补全**　根据当前文件补全名称、类型和成员，支持链式调用和一键补齐结构体必填字段。还可补全 `std` 路径、`needs` 服务和 `fails` 错误类型，输入 `p` 可插入打印语句。
+- **代码补全**　根据当前文件补全名称、类型和成员，支持链式调用和一键补齐结构体必填字段。还可补全 `std` 路径、`needs` 服务和 `fails` 错误类型。
+- **程序入口**　文件中还没有 `main` 函数时，在顶层输入 `main` 可生成空函数体，输入 `hw` 可生成 Hello World 程序并选中问候语。
+- **打印语句**　在函数体内输入 `sout`（或 `p`）向标准输出打印一行，`soutn` 省略末尾换行，`serr` 向标准错误打印一行。按 Enter 或 Tab 展开，填好内容后按 Tab 离开。
 - **类型提示**　在未标注类型的 `let` 变量旁显示推断类型。
 - **语法高亮**　识别嵌套字符串插值，支持代码折叠、注释切换和括号配对。
 - **代码格式化**　使用 IDE 自带的 **Reformat Code** 命令格式化选区或整个文件。
