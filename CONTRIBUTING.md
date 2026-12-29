@@ -2,6 +2,29 @@
 
 Use the [architecture guide](docs/architecture.md) to trace a completion from the editor to its declaration and find the package to change.
 
+## Try the shop example
+
+Use JDK 21 to build the plugin and open [test-project](test-project/) in a sandbox IDE. Bloodwing supports JetBrains IDEs starting with 2025.3.
+
+```sh
+./gradlew -Pversion=0.1.2 test buildPlugin
+./gradlew -Pversion=0.1.2 runIde
+```
+
+After indexing, open only [shop_tests.blood](test-project/src/shop_tests.blood). Undo each edit before trying the next.
+
+- In the last test, clear the contents of the `Line` initializer and choose **Fill required fields**. Only `sku` is required.
+- Retype the dot after `cart[0]`. Look for `sku`, `qty`, `status`, and `total()`.
+- In `unit_price`, complete `Prices` in `needs`. Delete `.cents`, retype the dot, and accept `cents` with Tab. The call should keep `l.sku` and the hint for `price` should read `u64`.
+
+In [shop.blood](test-project/src/shop.blood), compare the `qty` hints in `Line.total` and `shop.invoice.units`. Expect `u64` and `str`, respectively. For formatting and folding, try [editing.blood](test-project/src/editing.blood).
+
+## Releasing
+
+Review **Unreleased** in [CHANGELOG.md](CHANGELOG.md). Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to publish. The [release workflow](.github/workflows/release.yml) tests that commit, checks the plugin, and publishes the unsigned ZIP and release notes on GitHub. The tag supplies the version. Leave `gradle.properties` unchanged.
+
+To publish a signed build to JetBrains Marketplace, run **Actions → Release** on `main`. This workflow defaults to a dry run and creates its own tag when publishing.
+
 ## Commit messages
 
 Use `type(scope): message` for each commit.
