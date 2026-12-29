@@ -724,6 +724,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
             "// @<caret>", "/// @derive(std.<caret>)", "const S = \"@<caret>\"",
             "const S = r\"@derive(<caret>)\"", "@#1f<caret>", "@<caret>#1f2e",
             "fn f() { @<caret> }", "const PIN = item@<caret>", "@blood.<caret>",
+            "@<caret>\ntest \"example\" { true }", "@<caret>\nprop \"example\" { true }",
         )) {
             assertDoesntContain(names(code), "derive", "inline", "Copy", "Show")
         }

@@ -131,6 +131,7 @@ internal class BloodCompletions(
         return when (word(head)) {
             "struct", "enum" -> listOf(derive)
             "fn" -> listOf(inline)
+            "test", "prop" -> emptyList()
             else -> listOf(derive, inline)
         }
     }
