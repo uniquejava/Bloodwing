@@ -40,7 +40,8 @@ private class BloodGutterRunAction : RunContextAction(DefaultRunExecutor.getRunE
         }
 
         val manager = context.runManager
-        if (!manager.hasSettings(settings)) {
+        // A new temporary entry can evict the selected one when IDEA's recent list is full.
+        if (!manager.hasSettings(settings) && manager.selectedConfiguration?.isTemporary != true) {
             // setTemporaryConfiguration also selects the new target, taking the toolbar out of Current File.
             settings.isTemporary = true
             manager.setUniqueNameIfNeeded(settings)

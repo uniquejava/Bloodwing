@@ -20,6 +20,7 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.options.Configurable
+import com.intellij.openapi.options.advanced.AdvancedSettings
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.PlatformTestUtil
@@ -81,7 +82,7 @@ class BloodRunTest : BasePlatformTestCase() {
             manager.selectedConfiguration = null
             myFixture.configureByText("hello.blood", "namespace hello\npub fn <caret>main() {}")
             val run = gutterRunAction()
-            setKeepToolbarSelection(true)
+            toggleKeepToolbarSelection(true)
             runFromGutter(launched, run)
             assertEquals("hello.blood", launched.single().name)
             assertNull(manager.selectedConfiguration)
@@ -99,7 +100,7 @@ class BloodRunTest : BasePlatformTestCase() {
 
     fun testGutterPreservesExplicitToolbarSelection() {
         withRecordedRuns { manager, launched ->
-            setKeepToolbarSelection(true)
+            toggleKeepToolbarSelection(true)
             val file = myFixture.addFileToProject("fixed.blood", "pub fn main() {}")
             val fixed = ExecutorAction.getRunConfigsForCurrentFile(file, true).single()
             manager.addConfiguration(fixed)
@@ -112,7 +113,7 @@ class BloodRunTest : BasePlatformTestCase() {
             assertEquals(2, manager.getConfigurationSettingsList(fixed.type).size)
             assertSame(fixed, manager.selectedConfiguration)
 
-            setKeepToolbarSelection(false)
+            toggleKeepToolbarSelection(false)
             run.actionPerformed(editorEvent(run))
             PlatformTestUtil.waitWithEventsDispatching("Native selection was not restored", {
                 manager.selectedConfiguration?.name == "other.blood"
@@ -120,7 +121,22 @@ class BloodRunTest : BasePlatformTestCase() {
         }
     }
 
-    private fun setKeepToolbarSelection(enabled: Boolean) {
+    fun testGutterDoesNotEvictSelectedTemporaryConfiguration() {
+        withRecordedRuns { manager, launched ->
+            toggleKeepToolbarSelection(true)
+            val file = myFixture.addFileToProject("fixed.blood", "pub fn main() {}")
+            val fixed = ExecutorAction.getRunConfigsForCurrentFile(file, true).single()
+            manager.setTemporaryConfiguration(fixed)
+            manager.selectedConfiguration = fixed
+            repeat(AdvancedSettings.getInt("temporary.configurations.limit")) { index ->
+                myFixture.configureByText("lesson$index.blood", "pub fn <caret>main() {}")
+                runFromGutter(launched, gutterRunAction())
+                assertSame(fixed, manager.selectedConfiguration)
+            }
+        }
+    }
+
+    private fun toggleKeepToolbarSelection(enabled: Boolean) {
         val entry = Configurable.APPLICATION_CONFIGURABLE.extensionList.single { it.id == "bloodwing" }
         assertEquals("language", entry.parentId)
         assertEquals("Blood", entry.displayName)
@@ -129,6 +145,7 @@ class BloodRunTest : BasePlatformTestCase() {
             val component = page.createComponent()!!
             page.reset()
             val toggle = UIUtil.findComponentOfType(component, JCheckBox::class.java)!!
+            assertEquals("Keep toolbar selection when running from the gutter", toggle.text)
             assertEquals(!enabled, toggle.isSelected)
             toggle.isSelected = enabled
             assertTrue(page.isModified)
