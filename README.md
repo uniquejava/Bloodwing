@@ -23,11 +23,10 @@ For diagnostics, hover information, and navigation, install the Blood toolchain.
 
 ## Installation
 
-1. Sign in to GitHub and open the latest successful [CI run on `main`](https://github.com/uniquejava/Bloodwing/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess).
-2. Under **Artifacts**, download `Bloodwing-0.1.2.zip`. Keep the ZIP intact. These unsigned development builds are available for 30 days.
-3. In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the downloaded ZIP. If you have the original **Blood** plugin or **Bloodwing 0.1.1** installed, uninstall it first.
+1. Open [GitHub Releases](https://github.com/uniquejava/Bloodwing/releases) and download `Bloodwing-<version>.zip` under **Assets**. Keep the ZIP intact. The **Source code** archives are for developers.
+2. In **Settings → Plugins → ⚙ → Install Plugin from Disk**, select the downloaded ZIP. If you have the original **Blood** plugin or **Bloodwing 0.1.1** installed, uninstall it first.
 
-To build the same ZIP from source, run this command from the project root with JDK 21 and select the ZIP in `build/distributions/` in step 3.
+If no release is available yet, build from the project root with JDK 21 and select `build/distributions/Bloodwing-0.1.2.zip` in step 2.
 
 ```sh
 ./gradlew -Pversion=0.1.2 buildPlugin
@@ -42,7 +41,20 @@ To build the same ZIP from source, run this command from the project root with J
 
 `runIde` opens the sample project in a sandbox IDE. Try the [completion](test-project/src/shop.blood) and [editing](test-project/src/editing.blood) examples.
 
-[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/uniquejava/Bloodwing/issues) · [Manual release workflow](.github/workflows/release.yml)
+## Releasing
+
+Branch pushes and pull requests do not start a build. To publish an unsigned ZIP on GitHub, review **Unreleased** in [CHANGELOG.md](CHANGELOG.md), then tag the commit you want to distribute. These commands publish version `0.1.2` from the current commit.
+
+```sh
+git tag v0.1.2
+git push origin v0.1.2
+```
+
+Pushing a new `vMAJOR.MINOR.PATCH` tag runs the [release workflow](.github/workflows/release.yml). It tests the tagged commit, builds the plugin with the tag's version, checks the package, then publishes the ZIP and the **Unreleased** notes on GitHub. It leaves `gradle.properties` unchanged.
+
+Publishing a signed build to JetBrains Marketplace requires a separate manual run of **Actions → Release** on `main`. That workflow defaults to a dry run and creates its own version tag when publishing.
+
+[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/uniquejava/Bloodwing/issues)
 
 ## Credits and license
 

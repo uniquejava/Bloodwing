@@ -23,11 +23,10 @@
 
 ## 安装
 
-1. 登录 GitHub，打开 [`main` 分支最近一次成功的 CI 构建](https://github.com/uniquejava/Bloodwing/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess)。
-2. 在 **Artifacts** 下下载 `Bloodwing-0.1.2.zip`，无需解压。开发版未经签名，每份构建保留 30 天。
-3. 在 **设置 → 插件 → ⚙ → 从磁盘安装插件** 中选择下载的 ZIP。如果装过原版 **Blood** 或 **Bloodwing 0.1.1**，请先卸载旧插件。
+1. 打开 [GitHub Releases](https://github.com/uniquejava/Bloodwing/releases)，在 **Assets** 下下载 `Bloodwing-<版本号>.zip`，无需解压。标有 **Source code** 的文件是源码包。
+2. 在 **设置 → 插件 → ⚙ → 从磁盘安装插件** 中选择下载的 ZIP。如果装过原版 **Blood** 或 **Bloodwing 0.1.1**，请先卸载旧插件。
 
-也可以在项目根目录使用 JDK 21 从源码构建，然后在第 3 步选择 `build/distributions/` 下的 ZIP。
+如果还没有发布版本，可以在项目根目录使用 JDK 21 构建，然后在第 2 步选择 `build/distributions/Bloodwing-0.1.2.zip`。
 
 ```sh
 ./gradlew -Pversion=0.1.2 buildPlugin
@@ -42,7 +41,20 @@
 
 `runIde` 会在沙盒 IDE 中打开示例项目。可以从[代码补全](test-project/src/shop.blood)和[编辑操作](test-project/src/editing.blood)两个示例开始。
 
-[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/uniquejava/Bloodwing/issues) · [手动发布流程](.github/workflows/release.yml)
+## 发布
+
+推送分支和提交 PR 都不会触发构建。要在 GitHub 公开发布未签名的 ZIP，先核对 [CHANGELOG.md](CHANGELOG.md) 中的 **Unreleased**，再给要发布的提交打标签。以发布 `0.1.2` 为例。
+
+```sh
+git tag v0.1.2
+git push origin v0.1.2
+```
+
+推送新的 `v主版本.次版本.修订号` 标签会触发[发布工作流](.github/workflows/release.yml)。工作流测试标签指向的代码，按标签中的版本号打包并检查插件，全部通过后将 ZIP 和 **Unreleased** 中的更新说明发布到 GitHub。此过程不会修改 `gradle.properties`。
+
+如需发布签名版到 JetBrains Marketplace，在 **Actions → Release** 中选择 `main` 分支手动运行。该流程默认只做演练，正式发布时会自行创建版本标签。
+
+[更新日志](CHANGELOG.md) · [反馈问题](https://github.com/uniquejava/Bloodwing/issues)
 
 ## 致谢与许可证
 
