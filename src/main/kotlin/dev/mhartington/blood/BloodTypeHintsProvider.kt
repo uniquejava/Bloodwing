@@ -15,7 +15,7 @@ class BloodTypeHintsProvider : InlayHintsProvider, DumbAware {
             val document = editor.document
             if ("let" !in document.immutableCharSequence) return
             val analysis = BloodAnalysis.current(document, file.virtualFile?.url ?: file.name)
-            BloodScope(analysis, analysis.words.size, startsLine = false).scanBindings { offset, type ->
+            BloodScope(analysis, file, analysis.words.size, startsLine = false).scanBindings { offset, type ->
                 sink.addPresentation(InlineInlayPosition(offset, relatedToPrevious = true), hintFormat = HintFormat.default) {
                     text(": $type")
                 }

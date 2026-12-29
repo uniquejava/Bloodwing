@@ -1,16 +1,25 @@
 package dev.mhartington.blood
 
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.psi.PsiFile
 
 private val unresolved = Regex("""\b[TKVE_]\b""")
 private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
 
 /** A position-dependent query. Locals, including pending initializers, belong to this walk only. */
-internal class BloodScope(private val file: BloodAnalysis, private val caretWord: Int, private val startsLine: Boolean) {
+internal class BloodScope(
+    private val file: BloodAnalysis,
+    private val context: PsiFile,
+    private val caretWord: Int,
+    private val startsLine: Boolean,
+) {
     private val scopes = mutableListOf(mutableMapOf<String, BloodSymbol>())
     private val membersByType = mutableMapOf<String, List<BloodSymbol>>()
-    var namespace = file.namespace("")
-        private set
+    private val resolved = mutableMapOf<String, BloodNamespace>()
+    private var section = ""
+    val namespace get() = resolved.getOrPut(section) {
+        BloodNamespace(file.namespaces[section].orEmpty() + context.siblings(section))
+    }
 
     private fun word(i: Int) = file.word(i)
     private fun base(type: String) = type.substringBefore('<').substringAfterLast('.')
@@ -29,7 +38,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caretWord
             }
             if (i == caretWord) break
             file.sections[i]?.let {
-                namespace = file.namespace(it)
+                section = it
                 membersByType.clear()
                 scopes.clear()
                 scopes.add(mutableMapOf())
@@ -75,6 +84,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caretWord
         val chain = ArrayDeque<Int>()
         var root = end
         while (true) {
+            if (word(root) == "?" && word(root - 1) == ")") root--
             if (word(root) == ")") {
                 val open = file.enclosingDelimiter(root)
                 if (word(open) != "(" || closingDelimiter(open) != root) return emptyList()
@@ -94,7 +104,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caretWord
             }
             word(root + 1) == "(" -> {
                 if (binding(word(root)) != null) return emptyList()
-                instanceMembers(namespace.globals[word(root)]?.type.orEmpty())
+                instanceMembers(namespace.globals[word(root)]?.resultType(root).orEmpty())
             }
             std -> {
                 val path = StringBuilder("std")
@@ -116,7 +126,27 @@ internal class BloodScope(private val file: BloodAnalysis, private val caretWord
     private fun memberType(candidates: List<BloodSymbol>, at: Int): String? {
         val called = word(at + 1) == "("
         val member = candidates.singleOrNull { it.name == word(at) && (it.args != null) == called } ?: return null
-        return member.type.substringBefore(" fails ")
+        return member.resultType(at)
+    }
+
+    private fun BloodSymbol.resultType(at: Int): String? {
+        if (arity != null) {
+            val open = at + 1
+            val close = closingDelimiter(open)
+            if (close < 0 || (fallible && word(close + 1) != "?")) return null
+            var count = 0
+            var start = open + 1
+            file.forEachTopLevel(start) { i ->
+                if (word(i) == ",") {
+                    if (i == start) return null
+                    count++
+                    start = i + 1
+                }
+            }
+            if (start < close) count++
+            if (count !in arity) return null
+        }
+        return type.substringBefore(" fails ")
     }
 
     private fun elementIndexClose(open: Int): Int {
@@ -200,7 +230,7 @@ internal class BloodScope(private val file: BloodAnalysis, private val caretWord
             }
             word(i + 1) == "(" && root in namespace.globals -> {
                 i = closingDelimiter(i + 1) + 1
-                namespace.globals.getValue(root).type
+                namespace.globals.getValue(root).resultType(start) ?: return ""
             }
             word(i + 1) == "{" && root in namespace.fields -> {
                 i = closingDelimiter(i + 1) + 1

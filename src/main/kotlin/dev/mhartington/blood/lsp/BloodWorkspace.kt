@@ -6,6 +6,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.TokenType
 import dev.mhartington.blood.BloodLexer
 import dev.mhartington.blood.BloodTokenTypes as T
+import dev.mhartington.blood.manifestString
 import java.io.IOException
 
 private val MEMBERS = Key.create<Pair<Long, List<String>>>("bloodwing.workspace.members")
@@ -58,20 +59,7 @@ private fun memberPaths(text: String): List<String> {
     next()
     while (lexer.tokenType != T.RBRACKET) {
         when (lexer.tokenType) {
-            T.STRING_START -> {
-                val block = lexer.tokenText == "\"\"\""
-                next()
-                val path = StringBuilder()
-                while (lexer.tokenType == T.STRING || lexer.tokenType == T.STRING_ESCAPE) {
-                    if (lexer.tokenType == T.STRING) path.append(lexer.tokenText)
-                    else path.appendCodePoint(escapeValue(lexer.tokenText) ?: return emptyList())
-                    next()
-                }
-                if (lexer.tokenType != T.STRING_END) return emptyList()
-                val value = path.toString()
-                paths += if (block) blockValue(value) else value
-            }
-            T.STRING -> paths += lexer.tokenText.substringAfter('"').substringBeforeLast('"') // raw string
+            T.STRING_START, T.STRING -> paths += lexer.manifestString() ?: return emptyList()
             T.COMMA -> Unit
             else -> return emptyList()
         }
@@ -82,20 +70,4 @@ private fun memberPaths(text: String): List<String> {
         // Only a terminal * or ** is a glob. Normalizing "apps/*/" must not create one.
         normalized.takeUnless { it.endsWith('*') && !path.endsWith('*') }
     }
-}
-
-private fun blockValue(value: String): String {
-    val indent = value.substringAfterLast('\n')
-    return value.substringAfter('\n').substringBeforeLast('\n').lines()
-        .joinToString("\n") { it.removePrefix(indent) }
-}
-
-private fun escapeValue(escape: String): Int? = when (val c = escape[1]) {
-    'x' -> escape.drop(2).toIntOrNull(16)?.takeIf { it < 128 }
-    'u' -> escape.substringAfter('{').dropLast(1).removePrefix("+").toIntOrNull(16)?.takeIf(Character::isValidCodePoint)
-    'n' -> '\n'.code
-    't' -> '\t'.code
-    'r' -> '\r'.code
-    '0' -> 0
-    else -> c.code
 }

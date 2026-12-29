@@ -14,12 +14,14 @@
 
 无需安装 Blood 工具链，即可使用以下功能。
 
-- **代码补全**　根据当前文件补全名称、类型和成员，支持链式调用和一键补齐结构体必填字段。还可补全 `std` 路径、`needs` 服务和 `fails` 错误类型。
+- **代码补全**　补全同一个 Blood 包、同一命名空间内的名称、类型和成员，未打开的源文件也能参与补全，支持链式调用和一键补齐结构体必填字段。还可补全 `std` 路径、`needs` 服务和 `fails` 错误类型。
 - **程序入口**　文件中还没有 `main` 函数时，在顶层输入 `main`，按 Enter 或 Tab 生成完整签名，光标会停在函数体内已缩进的空行上。
 - **打印语句**　在函数体内输入 `sout`（或 `p`）向标准输出打印一行，`soutn` 省略末尾换行，`serr` 向标准错误打印一行。按 Enter 或 Tab 展开，填好内容后按 Tab 离开。
-- **类型提示**　在未标注类型的 `let` 变量旁显示推断类型。
+- **类型提示**　在未标注类型的 `let` 变量旁显示推断类型。可根据字段和显式返回类型推断，例如 `Line.new("tea", 2)?` 的结果提示为 `Line`。
 - **语法高亮**　识别嵌套字符串插值，支持代码折叠、注释切换和括号配对。
 - **代码格式化**　使用 IDE 自带的 **Reformat Code** 命令格式化选区或整个文件。
+
+补全和提示遵循 `package.blood` 中的 `src` 设置，省略时以包根目录为准。工作区内的其他包和依赖包不参与查询。编辑独立文件或 IDE 正在索引时，当前文件内的补全和提示仍可用。
 
 如需诊断、悬停提示和代码跳转，请安装 Blood 工具链。在支持 LSP 的 IDE 中信任项目并打开 Blood 包内的文件，插件会自动启动 `blood lsp`。
 
@@ -42,6 +44,8 @@
 ```
 
 `runIde` 会在沙盒 IDE 中打开示例项目。可以从[代码补全](test-project/src/shop.blood)和[编辑操作](test-project/src/editing.blood)两个示例开始。
+索引完成后只打开 [shop_tests.blood](test-project/src/shop_tests.blood)。在最后一个测试里清空 `Line` 的花括号，选择 **Fill required fields**，应只补入 `sku`。重新输入 `cart[0]` 后的点号，查看 `sku`、`qty`、`status` 和 `total()`。在 `unit_price` 的 `needs` 中补全 `Prices`，再从 `Prices.` 选择 `cents`，确认 `price` 提示为 `u64`。每次试完先撤销，再试下一项。
+
 在 `shop.blood` 里对比 `Line.total` 和 `shop.invoice.units` 中 `qty` 的类型提示。删掉 `Prices.cents(l.sku)` 中的 `.cents`，重新输入点号查看服务签名，按 Tab 接受后应保留原有实参。
 
 ## 发布

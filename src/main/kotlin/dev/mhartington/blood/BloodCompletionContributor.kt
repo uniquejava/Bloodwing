@@ -34,7 +34,7 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
         val file = parameters.originalFile
         val analysis = BloodAnalysis.current(parameters.editor.document, file.virtualFile?.url ?: file.name)
-        for (item in BloodCompletions(analysis, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
+        for (item in BloodCompletions(analysis, file, start).suggestions(allowFill = start == offset, effectsOnly = effectsOnly)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
             if (item.name.startsWith("std.")) element = element.withLookupString(item.name.substringAfterLast('.'))
             if (item.snippet == Snippet.Main) {

@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Complete types, fields, functions, methods and services across source files in the same Blood package and namespace. Local type hints and chained calls follow unsaved edits and explicit return types, including after `?`.
 - Complete service operations such as `Prices.cents` with the declared signature. Layer implementations no longer appear as free functions.
 - Download the installable Bloodwing ZIP from GitHub Releases after a version tag passes the build checks.
 - Complete `main` at file scope to create an entry point with an indented body. Inside a function, use `sout` (or `p`) to print a line, `soutn` to omit the newline, or `serr` to print a line to stderr.
@@ -13,16 +14,16 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 - Show inferred local variable types after `let` names. Toggle them in **Editor → Inlay Hints → Types → Blood**.
 - Choose **Fill required fields** in an empty struct field position to insert missing required fields in declaration order. Tab moves through their values and skips fields with defaults.
 - Vec, Map and Set method suggestions show known element, key and value types in parameters and return types.
-- Dot completion follows explicit return types through same-file function calls, fields and method calls such as `sample_line("tea").sku.trim().len()`.
+- Dot completion follows explicit return types through function calls, fields and method calls such as `sample_line("tea").sku.trim().len()`.
 - Dot completion shows members of a known Vec element after indexing or assigning it to a local variable. It also follows fields such as `lines[0].sku`.
 - Basic completion filters suggestions to types in variable annotations, return types and common container type arguments. After a top-level `pub` or `priv`, it suggests declaration keywords.
 - Reformat Blood files or selections with the IDE's Reformat Code action. Local formatting adjusts indentation and spacing while preserving line breaks, comments and string contents.
-- In same-file struct initializers, completion shows the remaining fields and their types. Enter or Tab inserts `name: ` and preserves any existing value.
-- Bloodwing offers dot completion for common Blood 0.0.26 methods and same-file struct fields and methods, as well as local names, functions, types and keywords. Calls insert parentheses and position the caret.
+- In struct initializers, completion shows the remaining fields and their types. Enter or Tab inserts `name: ` and preserves any existing value.
+- Bloodwing offers dot completion for common Blood 0.0.26 methods and struct fields and methods, as well as local names, functions, types and keywords. Calls insert parentheses and position the caret.
 
 ### Changed
 
-- Completion and local type hints now resolve same-file names in the current namespace and scope, including when you reopen a namespace later in the file.
+- Completion and local type hints now resolve names in the current namespace and scope, including when you reopen a namespace later in the file.
 - Bloodwing has a new wing logo in the plugin manager. Files keep the Blood droplet icon.
 - Only packages listed in `workspace.blood` share a language server. Other packages inside the workspace directory start their own server on first use, restoring diagnostics, hover and navigation.
 - Standalone Blood files without a parent `package.blood` keep syntax highlighting and local completion without starting `blood lsp`.

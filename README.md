@@ -14,12 +14,14 @@
 
 These features work without the Blood toolchain.
 
-- **Code completion** suggests names, types, and members from the current file. It follows chained calls and can fill all required struct fields in one step. It also completes `std` paths, `needs` services, and `fails` error types.
+- **Code completion** suggests names, types, and members across source files in the same Blood package and namespace, even in files you haven’t opened. It follows chained calls and can fill all required struct fields in one step. It also completes `std` paths, `needs` services, and `fails` error types.
 - **Program entry point** — Type `main` at file scope and press Enter or Tab to generate the full signature and start typing in the indented body. This template is available only if the file has no `main` function.
 - **Print statements** send a line to stdout with `sout` (or `p`), omit the newline with `soutn`, or send a line to stderr with `serr`. Accept with Enter or Tab, type the message, then press Tab to finish.
-- **Type hints** show inferred types alongside unannotated `let` bindings.
+- **Type hints** show inferred types alongside unannotated `let` bindings. They follow fields and explicit return types, including calls such as `Line.new("tea", 2)?`.
 - **Syntax highlighting** covers nested string interpolation. The editor also supports folding, comment toggling, and bracket pairing.
 - **Formatting** works on a selection or an entire file with the IDE’s **Reformat Code** action.
+
+Completion and hints use the source directory in `package.blood` (the package root if `src` is omitted). Other workspace packages and dependencies are outside that scope. Standalone files and projects being indexed keep current-file completion and hints.
 
 For diagnostics, hover information, and navigation, install the Blood toolchain. In an IDE with LSP support, opening a file inside a Blood package in a trusted project starts `blood lsp` automatically.
 
@@ -42,6 +44,8 @@ If no release is available yet, build from the project root with JDK 21 and sele
 ```
 
 `runIde` opens the sample project in a sandbox IDE. Try the [completion](test-project/src/shop.blood) and [editing](test-project/src/editing.blood) examples.
+Open just [shop_tests.blood](test-project/src/shop_tests.blood) after indexing. In the last test, clear the braces after `Line` and choose **Fill required fields**. Only `sku` is required. Retype the dot after `cart[0]` to see `sku`, `qty`, `status` and `total()`. In `unit_price`, complete `Prices` in `needs` and choose `cents` after `Prices.`. The `price` hint should read `u64`. Undo each edit before trying the next.
+
 In `shop.blood`, compare the `qty` hints in `Line.total` and `shop.invoice.units`. Delete `.cents` from `Prices.cents(l.sku)`, retype the dot to see the service signature and press Tab to keep the argument.
 
 ## Releasing

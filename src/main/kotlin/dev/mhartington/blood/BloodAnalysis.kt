@@ -10,7 +10,7 @@ internal val effectClauses = setOf("needs", "fails")
 private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
 
 /** Lex and collect declarations once per editor revision. No caret or project state is shared. */
-internal class BloodAnalysis private constructor(source: CharSequence, private val origin: String) {
+internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     private val starts = mutableListOf<Int>()
     val words = mutableListOf<String>()
     val bindingEnds = mutableMapOf<Int, Int>()
@@ -87,11 +87,9 @@ internal class BloodAnalysis private constructor(source: CharSequence, private v
     fun startsLine(i: Int, offset: Int) = (lineSeparators[i] ?: Int.MAX_VALUE) < offset
 
     val declarations = readDeclarations()
-    private val namespaces = declarations.groupBy { it.namespace }.mapValues { BloodNamespace(it.value) }
-    fun namespace(name: String) = namespaces[name] ?: emptyNamespace
+    val namespaces = declarations.groupBy { it.namespace }
 
     companion object {
-        private val emptyNamespace = BloodNamespace(emptyList())
         private data class Revision(val stamp: Long, val file: BloodAnalysis)
         private val revision = Key.create<Revision>("blood.analysis")
 
@@ -185,8 +183,10 @@ internal class BloodAnalysis private constructor(source: CharSequence, private v
         val type = if (word(j + 1) == "->") typeAt(j + 2) else ""
         val name = word(open - 1)
         val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
+        var fallible = false
         val receiver = owner?.name ?: if (method) word(i + 1) else null
         while (j < words.size && word(j) !in listOf("fn", ";", "}", "namespace")) {
+            if (word(j) == "fails" && word(j - 1) != ".") fallible = true
             if (word(j) == "{") {
                 if (word(j - 1) in effectClauses || word(j - 1) == "requires" || word(j - 1) == "ensures") {
                     if (word(j - 1) in effectClauses) effectBraces.add(j)
@@ -198,14 +198,16 @@ internal class BloodAnalysis private constructor(source: CharSequence, private v
             }
             signatures.add(++j)
         }
-        return BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args)
+        return BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args, fallible = fallible)
     }
 
     private fun bindings(from: Int): List<BloodSymbol> = buildList {
         forEachTopLevel(from) { i ->
             if (word(i + 1) == ":") {
                 declarationColons.add(i + 1)
-                add(BloodSymbol(word(i), typeAt(i + 2), isPrivate = word(i - 1) == "priv"))
+                val modifier = word(i - 1)
+                val mode = if (modifier == "move" || modifier == "mut") "$modifier " else ""
+                add(BloodSymbol(word(i), typeAt(i + 2), isPrivate = modifier == "priv", mode = mode))
             } else if (word(i) == "=" && isNotEmpty()) {
                 this[lastIndex] = last().copy(hasDefault = true)
             }

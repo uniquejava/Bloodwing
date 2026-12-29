@@ -1,0 +1,6 @@
+namespace shop
+
+// Changing this implementation should not change the cents signature in completion.
+pub layer Prices.Fixed: Prices {
+    fn cents(sku: str) -> u64 { if sku == "tea" { 450 } else { 1_200 } }
+}

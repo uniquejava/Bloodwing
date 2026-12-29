@@ -15,3 +15,43 @@ test "describes a paid line" {
     let l = Line { sku: "tea", status: .Paid(7) }
     assert describe(l) == "1 x tea (paid at 7)"
 }
+
+test "fill required fields" {
+    let sku = "tea"
+    // Clear the braces' contents. Invoke Basic Completion and choose Fill required fields.
+    // Type "tea", Tab, 2, Tab. The defaulted packed field should stay absent.
+    let order = Shipment { sku: "tea", units: 2 }
+    // Keep the shorthand sku and the comma. Delete units: 1 and repeat to fill just units.
+    let spare = Shipment { sku, units: 1 }
+    assert order.units + spare.units == 3
+    assert !order.packed
+}
+
+// Open just this file. Try each edit separately, then undo it.
+// In needs, replace Prices with Pr and choose Prices. The fixed layer should be absent.
+// Retype the dot after Prices and accept cents with Tab. Keep the original l.sku argument.
+priv fn unit_price(l: Line) -> u64 needs { Prices } {
+    let price = Prices.cents(l.sku)
+    price
+}
+
+test "complete a cart across files" {
+    // Empty the braces. Basic Completion → Fill required fields inserts only sku.
+    // Type "tea" and press Tab. The hint for tea should read Line.
+    let tea = Line { sku: "tea" }
+    // Delete .new and retype the dot. Accept new and keep the arguments and ?.
+    let mug = Line.new("mug", 2)?
+    // Replace Line inside Vec with Li and accept Line. Retype the dot after [0].
+    // Expect sku, qty, status and total(). Neither new nor invoice's amount belongs here.
+    let cart: Vec<Line> = [tea, mug]
+    assert cart[0].qty == 1
+    // Complete the private function by its bare name. No shop. prefix is needed.
+    assert item_count(cart) == 3
+    let first = cart[0]
+    let label = describe(first)
+    assert label.trim() == "1 x tea (open)"
+    provide { Prices.Fixed } {
+        assert unit_price(first) == 450
+        assert cart[1].total() == 2_400
+    }
+}

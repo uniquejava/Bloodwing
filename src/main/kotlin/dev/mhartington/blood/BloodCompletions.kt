@@ -1,5 +1,7 @@
 package dev.mhartington.blood
 
+import com.intellij.psi.PsiFile
+
 internal sealed interface Snippet {
     data object EffectKeyword : Snippet
     data object EffectValue : Snippet
@@ -29,12 +31,12 @@ private val outputs = listOf(
     Suggestion("p", snippet = Output.LINE),
 )
 
-internal class BloodCompletions(private val file: BloodAnalysis, start: Int) {
+internal class BloodCompletions(private val file: BloodAnalysis, context: PsiFile, start: Int) {
     private val caret = file.wordAt(start)
     private val editedWord = if (file.startsAt(caret, start)) caret else -1
     private val startsLine = file.startsLine(caret, start)
     private val inSignature = caret in file.signatures
-    private val scope = BloodScope(file, caret, startsLine)
+    private val scope = BloodScope(file, context, caret, startsLine)
 
     private fun word(i: Int) = file.word(i)
     private fun BloodSymbol.suggestion() = Suggestion(name, type, args)

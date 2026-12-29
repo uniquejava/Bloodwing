@@ -9,7 +9,7 @@
         even without a language server.</p>
         <h3>Local completion</h3>
         <ul>
-            <li>Follow fields and calls such as <code>lines[0].sku.trim().len()</code> using types in the current file.</li>
+            <li>Follow fields and calls such as <code>lines[0].sku.trim().len()</code> using types in the same Blood package and namespace.</li>
             <li>See known element, key and value types in Vec, Map and Set method signatures.</li>
             <li>Inside a struct initializer, type a field prefix to complete one field. At an empty field position,
             invoke <i>Basic Completion</i> and choose <i>Fill required fields</i>. Press Tab to visit each new value.
@@ -44,6 +44,7 @@
                   fieldName="INSTANCE"
                   language="Blood"
                   extensions="blood"/>
+        <fileBasedIndex implementation="dev.mhartington.blood.BloodDeclarationIndex"/>
         <lang.syntaxHighlighterFactory language="Blood"
                                        implementationClass="dev.mhartington.blood.BloodSyntaxHighlighterFactory"/>
         <colorSettingsPage implementation="dev.mhartington.blood.BloodColorSettingsPage"/>
