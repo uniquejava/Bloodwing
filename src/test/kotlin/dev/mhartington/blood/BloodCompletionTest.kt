@@ -2,6 +2,7 @@ package dev.mhartington.blood
 
 import com.intellij.codeInsight.lookup.Lookup
 import com.intellij.codeInsight.lookup.LookupElementPresentation
+import com.intellij.codeInsight.template.impl.TemplateManagerImpl
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
 
@@ -79,6 +80,65 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertContainsElements(names("const X: u64 = pub <caret>"), "str", "u64")
     }
 
+    private val required = "struct Student { name: str, score: u64, active: bool = true }\nfn f(name: str) { Student { "
+    private val fill = "Fill required fields"
+
+    fun testFillRequiredFieldsWithTab() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = required + "<caret> } }"
+        complete(code, fill, required + "name: <caret>, score:  } }")
+        myFixture.type("name\t")
+        myFixture.checkResult(required + "name: name, score: <caret> } }")
+        myFixture.type("42\t")
+        myFixture.checkResult(required + "name: name, score: 42<caret> } }")
+    }
+
+    fun testCreateStudentAndReadName() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val header = required.substringBefore("fn f(") +
+            "fn f(name: str) { let xs: Vec<Student> = [Student { "
+        complete(header + "<caret> }]\n}", fill, header + "name: <caret>, score:  }]\n}")
+        myFixture.type("name\t42\t")
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.textLength - 1)
+        myFixture.type("xs[0].")
+        val items = myFixture.completeBasic()
+        myFixture.lookup.currentItem = items.first { it.lookupString == "name" }
+        myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
+        myFixture.checkResult(header + "name: name, score: 42 }]\nxs[0].name<caret>}")
+    }
+
+    fun testFillAroundExistingFields() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        for (value in listOf("name", "name: pick(Pair { a: 1, b: 2 })")) {
+            val code = required + "$value, <caret>, active: false } }"
+            complete(code, fill, code.replace("<caret>", "score: <caret>"))
+            myFixture.type("7\t")
+            myFixture.checkResult(code.replace("<caret>", "score: 7<caret>"))
+        }
+        val before = required + "<caret> name: \"Ada\" } }"
+        complete(before, fill, before.replace("<caret>", "score: <caret>,"))
+    }
+
+    fun testFillMultilineKeepsCommentsAndIndentation() {
+        TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+        val code = required + "\n  // details\n  <caret>\n  active: false\n} }"
+        complete(code, fill, code.replace("<caret>", "name: <caret>,\n  score: "))
+        myFixture.type("name\t")
+        myFixture.checkResult(code.replace("<caret>", "name: name,\n  score: <caret>"))
+        myFixture.type("9\t")
+        myFixture.checkResult(code.replace("<caret>", "name: name,\n  score: 9<caret>"))
+    }
+
+    fun testFillOnlyInEmptyFieldPositions() {
+        for (body in listOf("name, score: 7, <caret>", "name: <caret>", "<caret>, ..base", "..base, <caret>",
+            "name: pick(<caret>)", "name: \"<caret>\"", "// <caret>\n")) {
+            assertFalse(body, fill in names(required + body + " } }"))
+        }
+        assertFalse(fill in names("fn f() { Unknown { <caret> } }"))
+        val code = required + "n<caret> } }"
+        complete(code, "name", code.replace("n<caret>", "name: <caret>"))
+    }
+
     fun testInitializerFieldsAndTypes() {
         myFixture.configureByText("main.blood", student + "fn f() { let xs = [Student{<caret>}] }")
         val fields = myFixture.completeBasic().associate { item ->
@@ -86,7 +146,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
             item.renderElement(presentation)
             item.lookupString to presentation.typeText
         }
-        assertEquals(mapOf("name" to "str", "score" to "u64"), fields)
+        assertEquals(mapOf("name" to "str", "score" to "u64", fill to ""), fields)
     }
 
     fun testRemainingFieldsOnBothSides() {
@@ -94,7 +154,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
             struct Row { id: u64, name: str, score: u64 = 0, active: bool }
             fn f(active: bool) { Row { id: pick(1, 2), <caret>, active } }
         """.trimIndent()
-        assertEquals(setOf("name", "score"), names(code))
+        assertEquals(setOf("name", "score", fill), names(code))
     }
 
     fun testTabForRemainingDefaultField() {
@@ -135,7 +195,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
                 }
             }
         """.trimIndent()
-        assertEquals(setOf("name", "score"), names(code))
+        assertEquals(setOf("name", "score", fill), names(code))
     }
 
     fun testNewlineAfterFallibleFieldValue() {
@@ -161,9 +221,9 @@ class BloodCompletionTest : BasePlatformTestCase() {
     fun testNestedInitializersAndDefaults() {
         val header = student +
             "struct Team { lead: Student = Student { name: \"Ada\" }, title: str, score: u64 }\nfn f() { Team { "
-        assertEquals(setOf("name", "score"), names(header + "lead: Student { <caret>"))
-        assertEquals(setOf("title", "score"), names(header + "lead: Student { name: \"A, B\", score: 7 }, <caret> } }"))
-        assertEquals(setOf("lead", "title", "score"), names(header + "<caret> } }"))
+        assertEquals(setOf("name", "score", fill), names(header + "lead: Student { <caret>"))
+        assertEquals(setOf("title", "score", fill), names(header + "lead: Student { name: \"A, B\", score: 7 }, <caret> } }"))
+        assertEquals(setOf("lead", "title", "score", fill), names(header + "<caret> } }"))
     }
 
     fun testInitializerValuesKeepOrdinaryCompletion() {
@@ -190,7 +250,7 @@ class BloodCompletionTest : BasePlatformTestCase() {
 
     fun testInitializerInsideInterpolation() {
         val code = student + "fn f() { \"\${show(Student { <caret> })}\" }"
-        assertEquals(setOf("name", "score"), names(code))
+        assertEquals(setOf("name", "score", fill), names(code))
     }
 
     fun testCommasInsideValuesDoNotConsumeFields() {

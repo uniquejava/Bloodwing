@@ -6,6 +6,8 @@ internal data class Suggestion(
     val type: String = "",
     val args: String? = null,
     val initializerField: Boolean = false,
+    val hasDefault: Boolean = false,
+    val fillFields: List<String> = emptyList(),
 )
 
 // Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.

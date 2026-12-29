@@ -60,7 +60,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     private fun base(type: String) = type.substringBefore('<').substringAfterLast('.')
     private fun binding(name: String) = scopes.asReversed().firstNotNullOfOrNull { it[name] }
 
-    fun suggestions(): List<Suggestion> {
+    fun suggestions(allowFill: Boolean): List<Suggestion> {
         for (i in words.indices) {
             when (word(i)) {
                 "struct", "enum", "type" -> {
@@ -112,7 +112,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + containerArity.keys
             return types.values + (builtins - types.keys).map { Suggestion(it) }
         }
-        initializerFields()?.let { return it }
+        initializerFields(allowFill)?.let { return it }
         val names = scopes.asReversed().flatMap { it.values } + globals.values + types.values
         val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
             setOf("pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
@@ -204,7 +204,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
     }
 
     /** Null means ordinary completion. An empty list means all fields are already present. */
-    private fun initializerFields(): List<Suggestion>? {
+    private fun initializerFields(allowFill: Boolean): List<Suggestion>? {
         if (word(caret - 1) != "{" && word(caret - 1) != "," && lastLineSeparator != caret) return null
         val open = enclosingDelimiter()
         if (word(open) != "{" || open in parameters) return null
@@ -215,6 +215,7 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
             else -> if (open - 1 !in lineSeparators) return null
         }
         val used = mutableSetOf<String>()
+        var update = false
         var typeEnd = -1
         forEachTopLevel(open + 1) { i ->
             if (i < typeEnd) return@forEachTopLevel
@@ -227,9 +228,17 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
                 }
             }
             val startsField = i == open + 1 || word(i - 1) == "," || i in lineSeparators
+            if (word(i) == "..") update = true
             if (startsField && i != editedWord) used.add(word(i))
         }
-        return declared.filterNot { it.name in used }.map { it.copy(initializerField = true) }
+        val remaining = declared.filterNot { it.name in used }.map { it.copy(initializerField = true) }
+        // Don't let Tab replace an existing identifier or leave its value behind.
+        if (!allowFill || update || word(caret) == ":" || (caret == editedWord && word(caret) !in listOf(",", "}"))) {
+            return remaining
+        }
+        val required = remaining.filterNot { it.hasDefault }.map { it.name }
+        if (required.isEmpty()) return remaining
+        return remaining + Suggestion("Fill required fields", fillFields = required)
     }
 
     // Walk back over complete calls, then resolve each field or call from left to right.
@@ -370,18 +379,25 @@ internal class BloodCompletions(source: CharSequence, start: Int) {
         forEachTopLevel(from) { i ->
             if (word(i + 1) == ":") {
                 declarationColons.add(i + 1)
-                add(Suggestion(word(i), typeAt(i + 2)))
+                val end = typeEnd(i + 2)
+                add(Suggestion(word(i), typeAt(i + 2, end), hasDefault = word(end) == "="))
             }
         }
     }
 
-    private fun typeAt(from: Int): String {
+    private fun typeEnd(from: Int): Int {
         val first = if (word(from) == "view") from + 1 else from
-        if (first >= words.size) return ""
+        if (first >= words.size) return words.size
         var i = first + 1
         while (word(i) == "." && i + 1 < words.size) i += 2
         if (word(i) == "<") i = typeArgumentsEnd(i)
-        return words.subList(first, i).joinToString("") {
+        return i
+    }
+
+    private fun typeAt(from: Int, end: Int = typeEnd(from)): String {
+        val first = if (word(from) == "view") from + 1 else from
+        if (first >= end) return ""
+        return words.subList(first, end).joinToString("") {
             when (it) {
                 ",", "view" -> "$it "
                 else -> it

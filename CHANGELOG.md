@@ -6,6 +6,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ### Added
 
+- Choose **Fill required fields** in an empty struct field position to insert missing required fields in declaration order. Tab moves through their values and skips fields with defaults.
 - Vec, Map and Set method suggestions show known element, key and value types in parameters and return types.
 - Dot completion follows explicit return types through same-file function calls, fields and method calls such as `sample_line("tea").sku.trim().len()`.
 - Dot completion shows members of a known Vec element after indexing or assigning it to a local variable. It also follows fields such as `lines[0].sku`.

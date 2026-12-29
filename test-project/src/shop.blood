@@ -105,3 +105,20 @@ test "collection method signatures" {
     counts.insert("tea", lines.len())
     assert counts.get_cloned("tea") == .Some(1)
 }
+
+priv struct Shipment {
+    sku: str
+    units: u64
+    packed: bool = false
+}
+
+test "fill required fields" {
+    let sku = "tea"
+    // Clear the braces' contents. Invoke Basic Completion and choose Fill required fields.
+    // Type "tea", Tab, 2, Tab. The defaulted packed field should stay absent.
+    let order = Shipment { sku: "tea", units: 2 }
+    // Keep the shorthand sku and the comma. Delete units: 1 and repeat to fill just units.
+    let spare = Shipment { sku, units: 1 }
+    assert order.units + spare.units == 3
+    assert !order.packed
+}

@@ -6,8 +6,10 @@ import com.intellij.codeInsight.completion.CompletionParameters
 import com.intellij.codeInsight.completion.CompletionResultSet
 import com.intellij.codeInsight.completion.CompletionType
 import com.intellij.codeInsight.completion.InsertionContext
+import com.intellij.codeInsight.completion.PrioritizedLookupElement
 import com.intellij.codeInsight.editorActions.TypedHandlerDelegate
 import com.intellij.codeInsight.lookup.LookupElementBuilder
+import com.intellij.codeInsight.template.TemplateManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
@@ -25,9 +27,13 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
         while (start > 0 && (source[start - 1].isLetterOrDigit() || source[start - 1] == '_')) start--
         if (start == offset && source.getOrNull(start - 1) != '.' && parameters.isAutoPopup) return
         val matches = result.withPrefixMatcher(source.subSequence(start, offset).toString())
-        for (item in BloodCompletions(source, start).suggestions()) {
+        for (item in BloodCompletions(source, start).suggestions(allowFill = start == offset)) {
             var element = LookupElementBuilder.create(item.name).withTypeText(item.type, true)
-            if (item.initializerField) {
+            if (item.fillFields.isNotEmpty()) {
+                val action = element.withInsertHandler { context, _ -> fillFields(context, item.fillFields) }
+                matches.addElement(PrioritizedLookupElement.withPriority(action, -1.0))
+                continue
+            } else if (item.initializerField) {
                 element = element.withInsertHandler { context, _ ->
                     if (context.completionChar == ':') context.setAddCompletionChar(false)
                     insertFieldSeparator(context)
@@ -44,6 +50,32 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
             }
             matches.addElement(element)
         }
+    }
+
+    private fun fillFields(context: InsertionContext, fields: List<String>) {
+        val start = context.startOffset
+        val document = context.document
+        document.deleteString(start, context.tailOffset)
+        context.editor.caretModel.moveToOffset(start)
+        val line = document.getLineNumber(start)
+        val text = document.charsSequence
+        val prefix = text.subSequence(document.getLineStartOffset(line), start)
+        val separator = if (prefix.isBlank()) ",\n$prefix" else ", "
+        val suffix = text.subSequence(start, document.getLineEndOffset(line)).trimStart()
+        val needsComma = suffix.isNotEmpty() && suffix.first() !in ",}" && !suffix.startsWith("//")
+        val manager = TemplateManager.getInstance(context.project)
+        val template = manager.createTemplate("", "")
+        template.isToReformat = false
+        template.setToIndent(false)
+        fields.forEachIndexed { index, name ->
+            if (index > 0) template.addTextSegment(separator)
+            template.addTextSegment("$name: ")
+            template.addVariableSegment("value$index")
+            template.addVariable("value$index", "", "\"\"", true)
+        }
+        template.addEndVariable()
+        if (needsComma) template.addTextSegment(",")
+        manager.startTemplate(context.editor, template)
     }
 
     private fun insertFieldSeparator(context: InsertionContext) {
