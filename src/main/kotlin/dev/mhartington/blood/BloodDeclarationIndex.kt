@@ -22,15 +22,13 @@ import java.io.DataOutput
 /** The index owns file identity. A move or manifest edit must never require re-lexing siblings. */
 internal class BloodDeclarationIndex : FileBasedIndexExtension<String, List<BloodDeclaration>>() {
     override fun getName() = NAME
-    override fun getVersion() = 3
+    override fun getVersion() = 4
     override fun dependsOnFileContent() = true
     override fun getInputFilter() = DefaultFileTypeSpecificInputFilter(BloodFileType.INSTANCE)
     override fun getKeyDescriptor() = EnumeratorStringDescriptor.INSTANCE
     override fun getValueExternalizer(): DataExternalizer<List<BloodDeclaration>> = Declarations
     override fun getIndexer() = DataIndexer<String, List<BloodDeclaration>, FileContent> { input ->
-        BloodAnalysis(input.contentAsText, "").declarations
-            .filterNot { it.kind == Kind.IMPLEMENTATION }
-            .groupBy { it.namespace }
+        BloodAnalysis(input.contentAsText, "").namespaces
     }
 
     companion object {
@@ -81,17 +79,19 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
 internal fun PsiFile.siblings(namespace: String): List<BloodDeclaration> {
     val current = virtualFile ?: return emptyList()
     if (DumbService.isDumb(project) || namespace.startsWith('<')) return emptyList()
-    val root = current.bloodSources() ?: return emptyList()
-    val scope = GlobalSearchScopesCore.directoryScope(project, root, true)
+    val sources = current.bloodSources() ?: return emptyList()
+    val scope = GlobalSearchScopesCore.directoryScope(project, sources.root, true)
     return try {
         buildList {
             FileBasedIndex.getInstance().processValues(BloodDeclarationIndex.NAME, namespace, null, { file, declarations ->
                 ProgressManager.checkCanceled()
-                if (file != current && file.isSourceIn(root)) {
+                if (file != current && file in sources) {
                     // Bare names and record fields are shared. Private associated calls are file-local.
+                    val source = file.url
                     for (declaration in declarations) {
+                        ProgressManager.checkCanceled()
                         if (declaration.isPrivate && declaration.kind == Kind.ASSOCIATED) continue
-                        add(declaration.copy(source = file.url))
+                        add(declaration.copy(source = source))
                     }
                 }
                 true

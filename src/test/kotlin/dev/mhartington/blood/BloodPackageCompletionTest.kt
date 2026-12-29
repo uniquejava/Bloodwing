@@ -8,17 +8,17 @@ import com.intellij.codeInsight.lookup.Lookup
 import com.intellij.codeInsight.lookup.LookupElementPresentation
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.command.undo.UndoManager
+import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.ExtensionTestUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.CompletionAutoPopupTestCase
+import com.intellij.testFramework.utils.inlays.declarative.DeclarativeInlayHintsProviderTestCase
 
 private fun withoutServers(disposable: Disposable) {
     val servers = ExtensionPointName<Any>("com.intellij.platform.lsp.serverSupportProvider")
@@ -27,7 +27,7 @@ private fun withoutServers(disposable: Disposable) {
     }
 }
 
-class BloodPackageCompletionTest : BasePlatformTestCase() {
+class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
     override fun setUp() {
         super.setUp()
         withoutServers(testRootDisposable)
@@ -403,6 +403,104 @@ class BloodPackageCompletionTest : BasePlatformTestCase() {
             .replace("let first =", "let first«Line» =")
             .replace("let label =", "let label«str» =")
         checkHints(expected)
+    }
+
+    fun testTypeArgumentCommasAndMultilineCallArguments() {
+        shop(lines + "\npub fn ticket(values: Map<str, u64>) -> Line {}")
+        val marked = """
+            fn f() fails { TooMany } {
+                let tea«Line» = ticket(Map<str, u64>.new())
+                let mug«Line» = Line.new(
+                    "mug"
+                    2
+                )?
+                let sku«str» = ticket(Map.new<str, u64>()).sku
+                ticket(Map<str, u64>.new()).<caret>
+            }
+        """.trimIndent()
+        open(marked.replace(Regex("«[^»]+»"), ""))
+        checkHints(marked.replace("<caret>", ""))
+        assertEquals(setOf("sku", "qty", "status", "total"), names().toSet())
+    }
+
+    fun testLabelsFillOneTrailingStructParameter() {
+        shop(lines)
+        val call = "describe(sku: \"tea\", qty: 2)"
+        val code = "fn f() {\n let label = $call\n $call.<caret>\n}"
+        open(code)
+        checkHints(code.replace("<caret>", "").replace("let label", "let label«str»"))
+        assertContainsElements(names(), "trim", "len")
+    }
+
+    fun testClosingParenthesesDoNotCompleteUnfinishedArguments() {
+        shop(lines)
+        val code = """
+            fn f(line: Line) {
+                let label = describe(line.)
+                let missing = describe(sku: )
+                let result = Line.new("tea", 2 +)?
+                describe(line.).<caret>
+            }
+        """.trimIndent()
+        open(code)
+        checkHints(code.replace("<caret>", ""))
+        assertEmpty(names())
+    }
+
+    fun testPropagationUsesTheSuccessTypeOfTheDeclaredCall() {
+        shop(lines + "\npub fn parsed() -> Result<Line, TooMany> {}\npub fn some_line() -> Option<Line> {}")
+        val code = """
+            fn read() fails { TooMany } {
+                let line«Line» = parsed()?
+                let label = describe(line)?
+                parsed()?.<caret>
+            }
+            fn optional() -> Option<str> {
+                let tea«Line» = some_line()?
+                let sku«str» = tea.sku
+                return .Some(sku)
+            }
+        """.trimIndent()
+        open(code.replace(Regex("«[^»]+»"), ""))
+        checkHints(code.replace("<caret>", ""))
+        assertEquals(setOf("sku", "qty", "status", "total"), names().toSet())
+    }
+
+    fun testUnloadedPathsAreRelativeToThePackageAndFollowManifestEdits() {
+        val manifest = myFixture.addFileToProject("package.blood", """
+            Package {
+                name: "shop"
+                src: "src"
+                unloaded: ["src/loose.blood", "src/examples", "src/*scratch.blood"]
+            }
+        """.trimIndent())
+        for (path in listOf("loose.blood", "examples/other.blood", "tools/scratch.blood")) {
+            myFixture.addFileToProject("src/$path", "namespace shop\npub struct Line { wrong: str }")
+        }
+        myFixture.addFileToProject("src/shop.blood", "namespace shop\npub struct Line { sku: str }")
+        open("fn f(line: Line) { line.<caret> }")
+        assertEquals(listOf("sku"), names())
+        val active = manifest.text
+        replace(manifest, active.replace("]", ", \"src/shop_tests.blood\"]"))
+        assertEmpty(names())
+        replace(manifest, active.replace("src/loose.blood", "src/shop.blood"))
+        assertEquals(listOf("wrong"), names())
+        replace(manifest, active.replace("src/loose.blood", "src/examples/other.blood"))
+        assertEmpty(names())
+    }
+
+    fun testIndexingKeepsLocalHintsAndRestoresPackageHints() {
+        shop(lines)
+        val code = "priv struct Local { sku: str }\nfn f(l: Line) {\n let local = Local { sku: l.sku }\n let n = l.qty\n}"
+        open(code)
+        val source = myFixture.editor.document.text
+        val local = source.replace("let local", "let local/*<# : Local #>*/")
+        // The full highlighting harness waits for smart mode. Run just the inlay pass here.
+        fun verify(expected: String) = doTestProviderWithConfigured(
+            source, expected, BloodTypeHintsProvider(), emptyMap(), testMode = ProviderTestMode.SIMPLE,
+        )
+        DumbModeTestUtils.runInDumbModeSynchronously(project) { verify(local) }
+        verify(local.replace("let n", "let n/*<# : u64 #>*/"))
     }
 }
 

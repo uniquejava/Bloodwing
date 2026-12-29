@@ -21,7 +21,7 @@ These features work without the Blood toolchain.
 - **Syntax highlighting** covers nested string interpolation. The editor also supports folding, comment toggling, and bracket pairing.
 - **Formatting** works on a selection or an entire file with the IDE’s **Reformat Code** action.
 
-Completion and hints use the source directory in `package.blood` (the package root if `src` is omitted). Other workspace packages and dependencies are outside that scope. Standalone files and projects being indexed keep current-file completion and hints.
+Completion and hints use the source directory in `package.blood` (the package root if `src` is omitted). Files listed under `unloaded`, other workspace packages and dependencies are outside that scope. Standalone files and projects being indexed keep current-file completion and hints.
 
 For diagnostics, hover information, and navigation, install the Blood toolchain. In an IDE with LSP support, opening a file inside a Blood package in a trusted project starts `blood lsp` automatically.
 

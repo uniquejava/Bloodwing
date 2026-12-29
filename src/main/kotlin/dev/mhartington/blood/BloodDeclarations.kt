@@ -32,7 +32,10 @@ internal data class BloodDeclaration(
 
     fun call(skipReceiver: Boolean = false): BloodSymbol {
         val args = if (skipReceiver) parameters.drop(1) else parameters
-        val signature = args.joinToString { "${it.mode}${it.name}: ${it.type}" }
+        val signature = args.joinToString {
+            val prefix = if (it.mode.isEmpty()) "" else "${it.mode} "
+            "$prefix${it.name}: ${it.type}"
+        }
         val required = args.count { !it.hasDefault }
         return BloodSymbol(name, type, signature, arity = required..args.size, fallible = fallible)
     }

@@ -8,35 +8,57 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.TokenType
 import dev.mhartington.blood.BloodTokenTypes as T
 
-private data class SourcePath(val stamp: Long, val path: String?)
-private val sourcePath = Key.create<SourcePath>("bloodwing.package.src")
+private val sourceKeys = setOf("name", "src", "unloaded")
+private data class SourceLayout(val src: String, val unloaded: List<String>)
+private data class ManifestRevision(val stamp: Long, val layout: SourceLayout?)
+private val manifestRevision = Key.create<ManifestRevision>("bloodwing.package.src")
 
 /** The nearest package owns the file, independently of any surrounding workspace. */
-internal fun VirtualFile.bloodSources(): VirtualFile? {
+internal fun VirtualFile.bloodSources(): BloodSources? {
     val manifest = generateSequence(parent) { it.parent }.firstNotNullOfOrNull { it.findChild("package.blood") }
         ?: return null
     if (manifest.isDirectory) return null
     val document = FileDocumentManager.getInstance().getDocument(manifest) ?: return null
     val stamp = document.modificationStamp
-    val revision = document.getUserData(sourcePath)?.takeIf { it.stamp == stamp }
-        ?: SourcePath(stamp, readSourcePath(document.immutableCharSequence)).also { document.putUserData(sourcePath, it) }
-    val path = revision.path ?: return null
-    val root = if (path.isEmpty()) manifest.parent else manifest.parent.findFileByRelativePath(path) ?: return null
-    return root.takeIf { isSourceIn(it) }
+    val revision = document.getUserData(manifestRevision)?.takeIf { it.stamp == stamp }
+        ?: ManifestRevision(stamp, readSourceLayout(document.immutableCharSequence)).also { document.putUserData(manifestRevision, it) }
+    val layout = revision.layout ?: return null
+    val base = manifest.parent
+    val root = if (layout.src.isEmpty()) base else base.findFileByRelativePath(layout.src) ?: return null
+    return BloodSources(base, root, layout.unloaded).takeIf { this in it }
 }
 
-internal fun VirtualFile.isSourceIn(root: VirtualFile): Boolean {
-    if (name == "package.blood" || name == "workspace.blood" || !VfsUtilCore.isAncestor(root, this, true)) return false
-    var directory = parent
-    while (directory != root) {
-        if (directory.name.startsWith('.') || directory.findChild("package.blood") != null) return false
-        directory = directory.parent
+internal class BloodSources(private val base: VirtualFile, val root: VirtualFile, private val unloaded: List<String>) {
+    operator fun contains(file: VirtualFile): Boolean {
+        if (file.name == "package.blood" || file.name == "workspace.blood") return false
+        if (!VfsUtilCore.isAncestor(root, file, true)) return false
+        var directory = file.parent
+        while (directory != root) {
+            if (directory.name.startsWith('.') || directory.findChild("package.blood") != null) return false
+            directory = directory.parent
+        }
+        if (unloaded.isEmpty()) return true
+        val path = VfsUtilCore.getRelativePath(file, base, '/') ?: return false
+        return unloaded.none { matches(it, path) }
     }
-    return true
+
+    // Blood's * can cross directories. A plain directory path includes its descendants.
+    private fun matches(pattern: String, path: String): Boolean {
+        if ('*' !in pattern) return path == pattern || path.startsWith(pattern.trimEnd('/') + "/")
+        val parts = pattern.split('*')
+        if (!path.startsWith(parts.first()) || !path.endsWith(parts.last())) return false
+        var offset = parts.first().length
+        for (i in 1 until parts.lastIndex) {
+            val found = path.indexOf(parts[i], offset)
+            if (found < 0) return false
+            offset = found + parts[i].length
+        }
+        return offset <= path.length - parts.last().length
+    }
 }
 
 // Only top-level fields count. A dependency can have its own name and nested path.
-private fun readSourcePath(text: CharSequence): String? {
+private fun readSourceLayout(text: CharSequence): SourceLayout? {
     val lexer = BloodLexer()
     lexer.start(text)
     fun skipTrivia() {
@@ -53,36 +75,51 @@ private fun readSourcePath(text: CharSequence): String? {
     var depth = 1
     var named = false
     var src: String? = null
+    val unloaded = mutableListOf<String>()
     next()
     while (lexer.tokenType != null) {
         ProgressManager.checkCanceled()
         when (lexer.tokenType) {
-            T.LBRACE -> depth++
+            T.LBRACE, T.LBRACKET -> depth++
+            T.RBRACKET -> depth--
             T.RBRACE -> if (--depth == 0) break
-            T.IDENTIFIER -> if (depth == 1 && (lexer.tokenText == "name" || lexer.tokenText == "src")) {
-                val name = lexer.tokenText == "name"
+            T.IDENTIFIER -> if (depth == 1 && lexer.tokenText in sourceKeys) {
+                val key = lexer.tokenText
                 next()
                 if (lexer.tokenType != T.COLON) return null
                 next()
-                val value = lexer.manifestString() ?: return null
-                if (name) {
-                    if (named || value.isEmpty()) return null
-                    named = true
-                } else {
-                    if (src != null || value.startsWith('/') || ".." in value.split('/')) return null
-                    src = value.split('/').filterNot { it.isEmpty() || it == "." }.joinToString("/")
+                when (key) {
+                    "name" -> {
+                        if (named || lexer.manifestString().isNullOrEmpty()) return null
+                        named = true
+                    }
+                    "src" -> {
+                        val value = lexer.manifestString() ?: return null
+                        if (src != null || value.startsWith('/') || ".." in value.split('/')) return null
+                        src = value.split('/').filterNot { it.isEmpty() || it == "." }.joinToString("/")
+                    }
+                    "unloaded" -> {
+                        if (lexer.tokenType != T.LBRACKET) return null
+                        next()
+                        while (lexer.tokenType != T.RBRACKET) {
+                            if (lexer.tokenType != T.COMMA) {
+                                val pattern = lexer.manifestString() ?: return null
+                                unloaded.add(pattern.removePrefix("./"))
+                            }
+                            next()
+                        }
+                    }
                 }
             }
         }
         next()
     }
-    return if (named && depth == 0) src.orEmpty() else null
+    return if (named && depth == 0) SourceLayout(src.orEmpty(), unloaded) else null
 }
 
 internal fun BloodLexer.manifestString(): String? {
     if (tokenType == T.STRING) {
-        val quote = tokenText.indexOf('"')
-        if (quote < 1 || tokenText.length <= quote * 2 || !tokenText.endsWith("\"" + "#".repeat(quote - 1))) return null
+        if (!tokenText.isCompleteRawString()) return null
         return tokenText.substringAfter('"').substringBeforeLast('"')
     }
     if (tokenType != T.STRING_START || !tokenText.startsWith('"')) return null

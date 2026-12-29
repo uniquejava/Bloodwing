@@ -1,5 +1,6 @@
 namespace shop
 
+// In shop_tests.blood, Prices. should offer just cents(sku: str) returning u64.
 /// Where prices come from. `Prices.Fixed` is used when nothing else is provided.
 pub service Prices default Prices.Fixed {
     fn cents(sku: str) -> u64;

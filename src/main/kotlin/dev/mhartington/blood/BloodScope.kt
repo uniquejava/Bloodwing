@@ -30,7 +30,9 @@ internal class BloodScope(
         // Delay shadowing until the statement ends at the same nesting depth as the binding.
         val pending = mutableMapOf<Int, BloodSymbol>()
         var depth = 0
-        for (i in 0..caretWord) {
+        // Only the inlay pass needs bindings from earlier namespace sections.
+        val from = if (emit == null) file.sections.keys.lastOrNull { it < caretWord } ?: 0 else 0
+        for (i in from..caretWord) {
             ProgressManager.checkCanceled()
             val newline = if (i == caretWord) startsLine else i in file.lineSeparators
             if (word(i) == ";" || (newline && word(i) != ".")) {
@@ -133,20 +135,33 @@ internal class BloodScope(
         if (arity != null) {
             val open = at + 1
             val close = closingDelimiter(open)
-            if (close < 0 || (fallible && word(close + 1) != "?")) return null
-            var count = 0
-            var start = open + 1
-            file.forEachTopLevel(start) { i ->
-                if (word(i) == ",") {
-                    if (i == start) return null
-                    count++
-                    start = i + 1
-                }
-            }
-            if (start < close) count++
-            if (count !in arity) return null
+            if (close < 0 || argumentCount(open) !in arity) return null
+            val propagated = word(close + 1) == "?"
+            if (fallible && !propagated) return null
+            if (!fallible && propagated) return BloodMembers.successType(type)
         }
         return type.substringBefore(" fails ")
+    }
+
+    private fun argumentCount(open: Int): Int {
+        var count = 0
+        var labels = false
+        var start = open + 1
+        var typeEnd = -1
+        file.forEachTopLevel(start) { i ->
+            if (i < typeEnd) return@forEachTopLevel
+            typeEnd = file.expressionTypeEnd(i)
+            if (word(i) == ",") {
+                if (i == start) return -1
+                start = i + 1
+            } else if (i == start || (i in file.lineSeparators && word(i) != ".")) {
+                // All trailing labels initialize one struct argument.
+                if (!labels) count++
+                else if (word(i + 1) != ":") return -1
+                labels = word(i + 1) == ":"
+            }
+        }
+        return count
     }
 
     private fun elementIndexClose(open: Int): Int {
@@ -157,6 +172,7 @@ internal class BloodScope(
     private fun closingDelimiter(open: Int, index: Boolean = false): Int {
         val expected = ArrayDeque<String>()
         for (i in open + 1 until caretWord) {
+            if (i in file.unfinishedArguments) return -1
             when (val token = word(i)) {
                 "[" -> expected.addLast("]")
                 "(" -> expected.addLast(")")

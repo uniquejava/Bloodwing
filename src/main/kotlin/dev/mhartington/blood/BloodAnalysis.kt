@@ -9,12 +9,18 @@ import dev.mhartington.blood.BloodDeclaration.Kind
 internal val effectClauses = setOf("needs", "fails")
 private val declarationKeywords = setOf("struct", "enum", "service", "layer", "trait", "bundle", "impl", "requires", "ensures")
 
+internal fun String.isCompleteRawString(): Boolean {
+    val quote = indexOf('"')
+    return startsWith('r') && quote > 0 && length > quote * 2 && endsWith("\"" + "#".repeat(quote - 1))
+}
+
 /** Lex and collect declarations once per editor revision. No caret or project state is shared. */
 internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     private val starts = mutableListOf<Int>()
     val words = mutableListOf<String>()
     val bindingEnds = mutableMapOf<Int, Int>()
     val stringEnds = mutableMapOf<Int, Int>()
+    val unfinishedArguments = mutableSetOf<Int>()
     val lineSeparators = mutableMapOf<Int, Int>()
     val effectBraces = mutableSetOf<Int>()
     val declarationHeads = mutableSetOf<Int>()
@@ -43,6 +49,9 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     if (text in declarationKeywords) declarationHeads.add(words.size)
                     if (text in effectClauses) effectBraces.add(words.size + 1)
                 }
+                if (!canEndValue && (kind == BloodTokenTypes.COMMA || kind == BloodTokenTypes.RPAREN)) {
+                    unfinishedArguments.add(words.size)
+                }
                 canEndValue = when (kind) {
                     BloodTokenTypes.COLON, BloodTokenTypes.DOT -> false
                     BloodTokenTypes.OPERATOR -> text == "?"
@@ -58,11 +67,8 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                         val open = strings.removeLast()
                         if (open >= 0) stringEnds[open] = words.size
                     }
-                    BloodTokenTypes.STRING -> if (strings.isEmpty() && text.startsWith('r')) {
-                        val quote = text.indexOf('"')
-                        if (quote > 0 && text.length > quote * 2 && text.endsWith("\"" + "#".repeat(quote - 1))) {
-                            stringEnds[words.size] = words.size
-                        }
+                    BloodTokenTypes.STRING -> if (strings.isEmpty() && text.isCompleteRawString()) {
+                        stringEnds[words.size] = words.size
                     }
                 }
                 // Opaque literals cannot introduce declarations. Interpolation holes still contain real code.
@@ -86,8 +92,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     fun startsAt(i: Int, offset: Int) = starts.getOrNull(i) == offset
     fun startsLine(i: Int, offset: Int) = (lineSeparators[i] ?: Int.MAX_VALUE) < offset
 
-    val declarations = readDeclarations()
-    val namespaces = declarations.groupBy { it.namespace }
+    val namespaces = readDeclarations().filterNot { it.kind == Kind.IMPLEMENTATION }.groupBy { it.namespace }
 
     companion object {
         private data class Revision(val stamp: Long, val file: BloodAnalysis)
@@ -206,7 +211,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             if (word(i + 1) == ":") {
                 declarationColons.add(i + 1)
                 val modifier = word(i - 1)
-                val mode = if (modifier == "move" || modifier == "mut") "$modifier " else ""
+                val mode = if (modifier == "move" || modifier == "mut") modifier else ""
                 add(BloodSymbol(word(i), typeAt(i + 2), isPrivate = modifier == "priv", mode = mode))
             } else if (word(i) == "=" && isNotEmpty()) {
                 this[lastIndex] = last().copy(hasDefault = true)
@@ -265,6 +270,13 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 else -> it
             }
         }
+
+    // Commas in Map<K, V>.new() or Map.new<K, V>() do not separate fields or arguments.
+    fun expressionTypeEnd(i: Int): Int {
+        if (word(i) != "<") return i
+        val end = typeArgumentsEnd(i)
+        return if (word(end - 1) == ">" && word(end) in listOf(".", "(", "{")) end else i
+    }
 
     fun typeArgumentsEnd(open: Int): Int {
         var i = open

@@ -203,14 +203,8 @@ internal class BloodCompletions(private val file: BloodAnalysis, context: PsiFil
         var typeEnd = -1
         val close = file.forEachTopLevel(open + 1) { i ->
             if (i < typeEnd) return@forEachTopLevel
-            // In Result<T, E>.Ok(...) the comma belongs to the type arguments.
-            if (word(i) == "<") {
-                val end = file.typeArgumentsEnd(i)
-                if (word(end - 1) == ">" && word(end) in listOf(".", "(", "{")) {
-                    if (caret in i until end) return null
-                    typeEnd = end
-                }
-            }
+            typeEnd = file.expressionTypeEnd(i)
+            if (caret in i until typeEnd) return null
             val startsField = i == open + 1 || word(i - 1) == "," || i in file.lineSeparators
             if (startsField && word(i) == "..") update = true
             if (startsField && i != editedWord) used.add(word(i))

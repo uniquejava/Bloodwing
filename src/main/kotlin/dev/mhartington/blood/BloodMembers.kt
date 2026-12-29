@@ -49,6 +49,15 @@ internal object BloodMembers {
         return methods.map { it.copy(type = specialize(it.type), args = it.args?.let(::specialize)) }
     }
 
+    fun successType(type: String): String? {
+        val size = when (type.substringBefore('<').removePrefix("std.")) {
+            "Option" -> 1
+            "Result" -> 2
+            else -> return null
+        }
+        return typeArguments(type).takeIf { it.size == size }?.first()?.removePrefix("view ")
+    }
+
     // Split only the receiver's arguments. Nested Map keys or values can contain commas too.
     private fun typeArguments(type: String): List<String> {
         var start = type.indexOf('<') + 1
