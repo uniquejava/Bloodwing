@@ -502,6 +502,20 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         DumbModeTestUtils.runInDumbModeSynchronously(project) { verify(local) }
         verify(local.replace("let n", "let n/*<# : u64 #>*/"))
     }
+
+    fun testComparisonsStillSeparateCallArguments() {
+        shop("pub fn pick(x: bool, y: bool) -> str {}")
+        val code = """
+            fn f(a: u64, b: u64) {
+                let label«str» = pick(2u64 < 3, 4u64 > (1))
+                let other«str» = pick(a < 3, b > (1))
+                pick(a < b, 4u64 > (1)).<caret>
+            }
+        """.trimIndent()
+        open(code.replace(Regex("«[^»]+»"), ""))
+        checkHints(code.replace("<caret>", ""))
+        assertContainsElements(names(), "trim", "len")
+    }
 }
 
 class BloodPackageAutoPopupTest : CompletionAutoPopupTestCase() {

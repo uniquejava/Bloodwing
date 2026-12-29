@@ -274,14 +274,20 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     // Commas in Map<K, V>.new() or Map.new<K, V>() do not separate fields or arguments.
     fun expressionTypeEnd(i: Int): Int {
         if (word(i) != "<") return i
-        val end = typeArgumentsEnd(i)
+        val first = word(i - 1).firstOrNull() ?: return i
+        if (!first.isLetter() && first != '_') return i
+        val end = typeArgumentsEnd(i, expression = true)
         return if (word(end - 1) == ">" && word(end) in listOf(".", "(", "{")) end else i
     }
 
-    fun typeArgumentsEnd(open: Int): Int {
+    fun typeArgumentsEnd(open: Int, expression: Boolean = false): Int {
         var i = open
         var depth = 0
         do {
+            // In pick(a < 3, b > (1)), the comma separates comparisons, not types.
+            if (expression && depth == 1 && (word(i - 1) == "<" || word(i - 1) == ",") &&
+                word(i).firstOrNull()?.isDigit() == true && word(open - 1) != "simd"
+            ) return open
             when (word(i)) {
                 "<" -> depth++
                 ">" -> depth--
