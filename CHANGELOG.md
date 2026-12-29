@@ -4,6 +4,8 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
 ### Added
 
 - Complete fields, dependency sources and capabilities in `package.blood` and `workspace.blood`. For `toolchain`, Bloodwing suggests your local default or the newest installed version if no default is set.
