@@ -6,6 +6,17 @@ Editor support for [Blood](https://github.com/anomalyco/blood) (`.blood`), writt
 
 Keep project-wide agent instructions in this file. Use a nested `AGENTS.md` for directory-specific rules.
 
+### Matt Pocock's skills
+
+Choose the skill that fits the request. Read its `SKILL.md` before acting. If it is missing from the skill list, check `~/.agents/skills/<name>/SKILL.md`.
+
+- `/to-spec` records an agreed design when several changes need a shared specification. Confirm how the user-visible behavior will be tested.
+- `/to-tickets` starts with **one ticket per user goal**. Check existing issues first. Keep related cases, implementation steps, tests, samples and documentation in that ticket. Use the [ticket sizing rules](docs/agents/issue-tracker.md#ticket-size) before proposing a split.
+- `/triage` evaluates incoming issues and applies the labels below.
+- `/implement` starts when the user asks for implementation. Read the ticket, comments and linked spec, state the ticket title and check open blockers. Invoke `/tdd` before changing behavior. After committing, use `/code-review` to review all commits for the task and commit any fixes separately.
+
+For follow-ups, update the existing ticket. Questions and minor polish do not need a new ticket. If the user only asks for a ticket, stop after verifying it on GitHub.
+
 ### Issue tracker
 
 Use GitHub Issues in `uniquejava/Bloodwing` for specs and tickets. See [Issue tracker](docs/agents/issue-tracker.md).
