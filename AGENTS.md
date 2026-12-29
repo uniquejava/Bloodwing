@@ -24,8 +24,8 @@ Bloodwing has a single domain context. See [Domain docs](docs/agents/domain.md).
 ./gradlew test                                   # all tests
 ./gradlew test --tests '*BloodLexerTest*'        # one class
 BLOOD_CORPUS=/path/to/blood ./gradlew test       # also lex every .blood file in a checkout
-./gradlew -Pversion=0.1.2 buildPlugin            # build/distributions/Bloodwing-0.1.2.zip
-./gradlew -Pversion=0.1.2 runIde                 # sandbox IDE with test-project/ open
+./gradlew buildPlugin                            # build/distributions/Bloodwing-<version>.zip
+./gradlew runIde                                 # sandbox IDE with test-project/ open
 ```
 
 - In IDEA, the shared run configuration `Run Plugin (test-project)` (in `.run/`) does the same as `runIde`.
@@ -74,9 +74,9 @@ After a lexer change, run the tests with `BLOOD_CORPUS` set to a fresh clone. Va
 - [IntelliJ Platform Gradle Plugin](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html)
 - [Plugin Verifier](https://github.com/JetBrains/intellij-plugin-verifier): run `./gradlew verifyPlugin` after using a new platform API. It checks the oldest and newest supported IDEs, set in `build.gradle.kts`; add an installed one with `-PverifyIde="/path/to/IntelliJ IDEA.app"`. The first run downloads the IDEs and takes several minutes.
 
-Keep local builds and reinstalls at `0.1.2` with `-Pversion=0.1.2` until the user declares Bloodwing stable. Do not bump the version for fixes or features. Keep notes under Unreleased in `CHANGELOG.md`.
+Use `version` in `gradle.properties` for local builds, reinstalls and IDEA run configurations. Leave it unchanged for fixes and features unless the user requests a version change. Keep notes under Unreleased in `CHANGELOG.md`.
 
-Releases go through `.github/workflows/release.yml`, described in `README.md`. Don't raise `version` in `gradle.properties` by hand or put change notes in `plugin.xml`: the workflow does the first, and the notes come from `CHANGELOG.md`. Never commit or print signing keys or the Marketplace token, and start a release only when asked.
+Releases go through `.github/workflows/release.yml`, described in [Releasing](CONTRIBUTING.md#releasing). Change notes come from `CHANGELOG.md`. Keep them out of `plugin.xml`. Never commit or print signing keys or the Marketplace token, and start a release only when asked.
 
 ## Before you finish
 

@@ -4,11 +4,11 @@ Use the [architecture guide](docs/architecture.md) to trace a completion from th
 
 ## Try the shop example
 
-Use JDK 21 to build the plugin and open [test-project](test-project/) in a sandbox IDE. Bloodwing supports JetBrains IDEs starting with 2025.3.
+Use JDK 21 to build the plugin and open [test-project](test-project/) in a sandbox IDE. Bloodwing supports JetBrains IDEs starting with 2025.3. Local builds and the shared IDEA run configuration use the version in [gradle.properties](gradle.properties).
 
 ```sh
-./gradlew -Pversion=0.1.2 test buildPlugin
-./gradlew -Pversion=0.1.2 runIde
+./gradlew test buildPlugin
+./gradlew runIde
 ```
 
 After indexing, open only [shop_tests.blood](test-project/src/shop_tests.blood). Undo each edit before trying the next.
@@ -48,7 +48,7 @@ Run these commands from the project root after each step, keeping both Gradle ca
 The XML reports one test. A pass should show `skipped="0"`, `failures="0"` and the expected file count.
 
 ```sh
-./gradlew -Pversion=0.1.2 test --tests '*BloodLexerTest.corpus'
+./gradlew test --tests '*BloodLexerTest.corpus'
 grep -E '<testsuite |Lexed ' build/test-results/test/TEST-io.github.uniquejava.bloodwing.lang.syntax.BloodLexerTest.xml
 ```
 
