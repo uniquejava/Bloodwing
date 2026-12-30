@@ -103,7 +103,7 @@ internal class BloodCompletions(
         initializerFields(allowFill = !hasPrefix)?.let { return it }
         val names = (scope.values() + scope.namespace.globals.values).map { it.suggestion() } +
             types.values.map { it.suggestion() }
-        val keywords = BloodWords.RESERVED - "_" + BloodWords.SCALARS + BloodMembers.instances.keys +
+        val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
             setOf("std", "pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
         val items = names + keywords.map { name ->
             val expand = addBraces && name in effectClauses
@@ -374,10 +374,7 @@ internal class BloodCompletions(
         val declared = initializerFieldDeclarations(open) ?: return null
         val used = mutableSetOf<String>()
         var update = false
-        var typeEnd = -1
-        val close = file.forEachTopLevel(open + 1) { i ->
-            if (i < typeEnd) return@forEachTopLevel
-            typeEnd = file.expressionTypeEnd(i)
+        val close = file.forEachExpressionToken(open + 1) { i, typeEnd ->
             if (caret in i until typeEnd) return null
             val startsField = i == open + 1 || word(i - 1) == "," || i in file.lineSeparators
             if (startsField && word(i) == "..") update = true

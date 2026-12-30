@@ -410,6 +410,17 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return words.size
     }
 
+    /** Skip commas inside generic arguments while visiting direct expression tokens. */
+    inline fun forEachExpressionToken(from: Int, visit: (index: Int, typeEnd: Int) -> Unit): Int {
+        var typeEnd = from
+        return forEachTopLevel(from) { i ->
+            if (i >= typeEnd) {
+                typeEnd = expressionTypeEnd(i)
+                visit(i, typeEnd)
+            }
+        }
+    }
+
     fun enclosingDelimiter(end: Int, withinStatement: Boolean = false): Int {
         var depth = 0
         var open = end - 1

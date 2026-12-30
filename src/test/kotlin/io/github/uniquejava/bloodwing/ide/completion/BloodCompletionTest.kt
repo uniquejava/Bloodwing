@@ -98,7 +98,8 @@ class BloodCompletionTest : BasePlatformTestCase() {
         val header = "enum Event { A(u64), B(u64), C(str), Pair(u64, str), Note { tag: str, n: u64 } }\n"
         fun arm(pattern: String) = header + "fn f(e: Event) { match e { $pattern => <caret> } }"
         assertLocal(arm(".Pair(count, label)"), "label", "str")
-        assertLocal(arm(".Pair(42, _)"), "_", null)
+        // The wildcard remains a keyword suggestion, never a value with the field's type.
+        assertLocal(arm(".Pair(42, _)"), "_", "")
         assertLocal(arm(".Pair(42, _)"), "42", null)
         assertLocal(arm(".Note { tag: label, .. }"), "label", "str")
         assertLocal(arm(".Note { tag: label, .. }"), "tag", null)
@@ -120,6 +121,67 @@ class BloodCompletionTest : BasePlatformTestCase() {
         assertLocal("$start\n.Err(<caret>", "first", null)
         assertLocal("$start\n.Err(error) => { <caret> } } }", "first", null)
         assertLocal("$start,\n<caret> } }", "first", null)
+    }
+
+    fun testPatternLocalGroupedConditions() {
+        val prefix = "fn f(x: Option<u64>) { if "
+        for (condition in listOf("(x is .Some(v) && v > 0)", "((x is .Some(v)))", "x is .Some(v) &&\nv > 0\n")) {
+            assertLocal("$prefix$condition { <caret> } }", "v", "u64")
+        }
+        for (condition in listOf("check(x is .Some(v))", "(x is .Some(v) || true)", "!((x is .Some(v)))")) {
+            assertLocal("$prefix$condition { <caret> } }", "v", null)
+        }
+    }
+
+    fun testPatternLocalSharedConditionBoundary() {
+        val start = "fn f(x: Option<u64>, y: Option<str>) { if (x is .Some(v) && y is .Some(w)) && "
+        assertLocal("$start<caret> {}", "v", "u64")
+        assertLocal("$start<caret> {}", "w", "str")
+        assertLocal("$start true {}\n<caret> }", "x", "Option<u64>")
+    }
+
+    fun testPatternLocalGroupedPayloadsAndSignedLiterals() {
+        val pair = "enum Event { Pair(i64, str) }\nfn f(e: Event) { match e { .Pair(-1, (label)) => <caret> } }"
+        assertLocal(pair, "label", "str")
+        val tuple = "fn f(x: Option<(u64, str)>) { if x is .Some((number, label)) { <caret> } }"
+        assertLocal(tuple, "label", "str")
+        assertLocal(tuple, "number", "u64")
+    }
+
+    fun testPatternLocalQualifiedPaths() {
+        assertLocal("fn f(x: std.Option<u64>) { if x is std.Option.Some(v) { <caret> } }", "v", "u64")
+        val start = "namespace shop\nenum Status { Paid(u64) }\nfn f(x: Status) { match x { "
+        assertLocal("$start shop.Status.Paid(at) => <caret> } }", "at", "u64")
+        assertLocal("$start other.Status.Paid(at) => <caret> } }", "at", "")
+    }
+
+    fun testPatternLocalContinuedExpressions() {
+        val start = "fn f(x: Option<u64>) { "
+        assertLocal("$start if (true || false) && x is .Some(v) { <caret> } }", "v", "u64")
+        assertLocal("$start if (true || x is .Some(v)) { <caret> } }", "v", null)
+        assertLocal("$start match x { .Some(v) => v\n + <caret>, .None => 0 } }", "v", "u64")
+    }
+
+    fun testPatternLocalMultilineInitializer() {
+        val start = "fn f(x: Option<Option<u64>>, v: u64) { let .Some(v) = x\n ?? .Some("
+        assertLocal("$start<caret>) else { return v }; v }", "v", "u64")
+        assertLocal("${start}v) else { return <caret> }; v }", "v", "u64")
+        assertLocal("${start}v) else { return v }; <caret> }", "v", "")
+    }
+
+    fun testPatternLocalMatchExpressions() {
+        val prefix = "fn f(move x: Option<u64>) { "
+        assertLocal("$prefix match move x { .Some(v) => <caret> } }", "v", "u64")
+        assertLocal("$prefix match x { .Some(v) => if true { v }\nelse { <caret> }, .None => 0 } }", "v", "u64")
+        assertLocal("$prefix match x { .Some(v) => v is 0 .None => <caret> } }", "v", null)
+        val test = "if x is .Some(v) && match true { true => v > 0, _ => false }"
+        assertLocal("$prefix $test { <caret> } }", "v", "u64")
+        assertLocal("$prefix if !(x is .Some(v) && false) || <caret> {} }", "v", null)
+    }
+
+    fun testPatternLocalEndsAtNewArmPrefix() {
+        val code = "fn f(x: Option<u64>) { match x { .Some(value) => value\n<caret>None => 0 } }"
+        assertLocal(code, "value", null)
     }
 
     private fun assertTypeChoices(code: String) {

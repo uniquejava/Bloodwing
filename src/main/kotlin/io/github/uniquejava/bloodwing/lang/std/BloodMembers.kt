@@ -79,8 +79,16 @@ internal object BloodMembers {
 
     // Split only the receiver's arguments. Nested Map keys or values can contain commas too.
     private fun typeArguments(type: String): List<String> {
-        var start = type.indexOf('<') + 1
+        val start = type.indexOf('<') + 1
         if (start == 0 || !type.endsWith('>')) return emptyList()
+        return splitTypes(type, start)
+    }
+
+    fun tupleElements(type: String): List<String> =
+        if (type.startsWith('(') && type.endsWith(')')) splitTypes(type, 1) else emptyList()
+
+    private fun splitTypes(type: String, from: Int): List<String> {
+        var start = from
         val result = mutableListOf<String>()
         var depth = 0
         for (i in start until type.lastIndex) {
