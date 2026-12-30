@@ -109,6 +109,23 @@ class BloodTestRunnerTest : BasePlatformTestCase() {
         assertEquals(3, viewer.finishedTestCount)
     }
 
+    fun testLocalScopeReportsOmittedTestsWithoutCountingThemAsSkipped() {
+        val viewer = runTests(cached.replace("\"omitted\":0", "\"omitted\":2")).resultsViewer
+        assertTrue(viewer.testsRootNode.isPassed)
+        assertEquals(1, viewer.finishedTestCount)
+        assertEquals(0, viewer.ignoredTestCount)
+        assertTrue("omitted=2" in viewer.testsRootNode.consoleText())
+    }
+
+    fun testCrashBeforeFirstCaseStillAppearsAsAFailedTest() {
+        val output = mixed.replace("\"Failed\",\"ran\":1", "\"Crash\",\"ran\":0")
+            .replace("\"executed\":2", "\"executed\":1")
+        val viewer = runTests(output, 1).resultsViewer
+        assertTrue(viewer.testsRootNode.allTests.single { it.name == "shop.total" }.isDefect)
+        assertEquals(1, viewer.failedTestCount)
+        assertTrue("executed=1" in viewer.testsRootNode.consoleText())
+    }
+
     fun testIncompleteOrInconsistentReceiptsNeverPass() {
         for (output in listOf(
             cached.dropLast(1), cached + " junk", "{}", "[]", "null",
@@ -139,14 +156,14 @@ class BloodTestRunnerTest : BasePlatformTestCase() {
     fun testNavigationUsesAssertionThenDeclarationEvenForDottedTitlesAndSpaces() {
         val source = myFixture.addFileToProject("my shop/src/shop tests.blood", """
             namespace shop
-            test "total.v2" {
+            test "total.v2 (sale)" {
                 assert false
             }
             namespace shop.invoice
             test "total" {}
         """.trimIndent())
         fun checkLine(output: String, line: Int) {
-            val console = runTests(output.replace("shop.total", "shop.total.v2"), 1)
+            val console = runTests(output.replace("shop.total", "shop.total.v2 (sale)"), 1)
             val suite = console.resultsViewer.testsRootNode.children.first()
             assertEquals("shop", suite.name)
             val failed = suite.children.first()
@@ -162,15 +179,11 @@ class BloodTestRunnerTest : BasePlatformTestCase() {
 
     fun testRerunUsesOnlyFailedIdentitiesFromTheOriginalPackage() {
         val original = configuration.target
-        val environment = ExecutionEnvironmentBuilder.create(executor, configuration).build()
-        Disposer.register(testRootDisposable, environment)
         runTests(mixed, 1)
-        val action = result.restartActions.filterIsInstance<AbstractRerunFailedTestsAction>().single()
         configuration.target = original.copy(directory = "/other")
-        val profile = action.getRunProfileTestAccessor(environment)!!
-        val state = profile.getState(executor, environment) as BloodTestState
+        val retry = retrySelection()
         val blood = Path.of("blood")
-        val command = state.selection.commandLine(true, blood) {
+        val command = retry.commandLine(true, blood) {
             assertEquals(listOf("test", ".", "--exact", "-k", "shop.total", "--list", "--json"), it.parametersList.list)
             """{"ok":true,"choices":[{"name":"shop.total","path":"src/shop tests.blood"}]}"""
         }
@@ -178,13 +191,106 @@ class BloodTestRunnerTest : BasePlatformTestCase() {
         assertEquals(listOf("test", ".", "--exact", "-k", "shop.total"), command.parametersList.list)
         assertEquals("/other", configuration.target.directory)
         expectException(ExecutionException::class.java) {
-            state.selection.commandLine(false, blood) { error("Untrusted") }
+            retry.commandLine(false, blood) { error("Untrusted") }
         }
         expectException(ExecutionException::class.java) {
-            state.selection.commandLine(true, blood) {
+            retry.commandLine(true, blood) {
                 """{"ok":true,"choices":[{"name":"shop.total","path":"sibling/tests.blood"}]}"""
             }
         }
+    }
+
+    fun testMultipleFailuresRetryWithPositionalNamesWhenSuffixesCollide() {
+        val output = mixed.replace("Complete", "Timeout").replace("\"passed\":1", "\"passed\":0")
+            .replace("\"failed\":1", "\"failed\":2")
+        runTests(output, 1)
+        val command = retrySelection().commandLine(true, Path.of("blood")) {
+            val extra = if (it.parametersList.list[1] == ".") """,{"name":"other.shop.total","path":"other.blood"}""" else ""
+            """{"ok":true,"choices":[{"name":"shop.total","path":"src/shop tests.blood"},
+              {"name":"shop.invoice.total","path":"src/shop tests.blood"}$extra]}"""
+        }
+        assertEquals(listOf("test", "shop.total", "shop.invoice.total", "--exact", "-k", "shop.total",
+            "-k", "shop.invoice.total"), command.parametersList.list)
+    }
+
+    fun testCompileErrorDoesNotHideOtherResultsOrBecomeARetryTarget() {
+        val receipt = mixed.replace("\"refusals\":[]", """
+            "refusals":[{"name":"shop.bad","why":"[check] rejected untyped_literal"}]
+        """.trimIndent()).replace("\"choices\":[", """
+            "choices":[{"name":"shop.bad","path":"src/shop tests.blood","cached":false,
+                        "refusal":"[check] rejected untyped_literal","observation":null},
+        """.trimIndent()).replace("\"picked\":2", "\"picked\":3").replace("\"refused\":0", "\"refused\":1")
+        val root = runTests(receipt, 1).resultsViewer.testsRootNode
+        val failed = root.allTests.single { it.name == "shop.total" }
+        assertTrue("2100 != 2101" in failed.consoleText())
+        assertTrue("untyped_literal" in root.consoleText())
+        assertEquals(listOf("shop.total"), retrySelection().failures.map { it.name })
+    }
+
+    fun testSkippedOnlyUsesTheDeclaringNamespaceWithoutAReportedPath() {
+        val source = myFixture.addFileToProject("my shop/src/tests.blood", """
+            namespace shop
+            @skip("wip") test "invoice.total" {}
+        """.trimIndent())
+        val output = """{"choices":[],"refusals":[],"exclusions":[{"name":"shop.invoice.total","why":"wip"}],
+            "picked":0,"executed":0,"cached":0,"passed":0,"failed":0,"skipped":1,"refused":0,"omitted":0,"ok":true,"exit_code":0}"""
+        val suite = runTests(output).resultsViewer.testsRootNode.children.single()
+        assertEquals("shop", suite.name)
+        val test = suite.children.single()
+        assertTrue(test.isIgnored)
+        assertEquals(source.virtualFile, test.getLocation(project, GlobalSearchScope.allScope(project))!!.virtualFile)
+    }
+
+    fun testWorkspaceRetryDisambiguatesSameNameByFile() {
+        myFixture.addFileToProject("workspace.blood", """Workspace { members: ["my shop", "child"] }""")
+        val own = myFixture.addFileToProject("my shop/src/shop tests.blood", "namespace shop\ntest \"total\" {}")
+        myFixture.addFileToProject("child/package.blood", """Package { name: "child" }""")
+        val other = myFixture.addFileToProject("child/spec.blood", "namespace shop\ntest \"total\" {}")
+        val output = mixed.replace("src/shop tests.blood", "my shop/src/shop tests.blood")
+            .replace("shop.invoice.total\",\"path\":\"my shop/src/shop tests.blood", "shop.total\",\"path\":\"child/spec.blood")
+            .replace(":3)", ":2)")
+        val suite = runTests(output, 1).resultsViewer.testsRootNode.children.single()
+        val results = suite.children.filter { it.name == "shop.total" }
+        assertEquals(listOf(own.virtualFile, other.virtualFile), results.map {
+            it.getLocation(project, GlobalSearchScope.allScope(project))?.virtualFile
+        })
+        val command = retrySelection().commandLine(true, Path.of("blood")) {
+            val local = """{"name":"shop.total","path":"my shop/src/shop tests.blood"}"""
+            if (own.virtualFile.path in it.parametersList.list) """{"ok":true,"choices":[$local]}"""
+            else """{"ok":true,"choices":[$local,{"name":"shop.total","path":"child/spec.blood"}]}"""
+        }
+        assertEquals(listOf("test", own.virtualFile.path, "--exact", "-k", "shop.total"), command.parametersList.list)
+    }
+
+    private fun retrySelection(): BloodRunTarget {
+        val environment = ExecutionEnvironmentBuilder.create(executor, configuration).build()
+        Disposer.register(testRootDisposable, environment)
+        val action = result.restartActions.filterIsInstance<AbstractRerunFailedTestsAction>().single()
+        val profile = action.getRunProfileTestAccessor(environment)!!
+        return (profile.getState(executor, environment) as BloodTestState).selection
+    }
+
+    fun testPropertyFailureWithoutAssertionLocationFallsBackToDeclaration() {
+        val file = myFixture.addFileToProject("my shop/src/shop tests.blood", """
+            namespace shop
+            prop "total" (seed: u64) { assert false }
+        """.trimIndent())
+        val viewer = runTests(mixed.replace(" (src/shop tests.blood:3)", ""), 1).resultsViewer
+        val failed = viewer.testsRootNode.allTests.single { it.name == "shop.total" }
+        val location = failed.getLocation(project, GlobalSearchScope.allScope(project))!!
+        assertEquals(file.virtualFile, location.virtualFile)
+        assertEquals(file.text.indexOf("prop"), location.psiElement.textOffset)
+    }
+
+    fun testEngineRefusalKeepsTheOtherFailureAndItsOwnOutput() {
+        val receipt = mixed.replace("\"Complete\"", "\"Gap\"")
+            .replace("\"passed\":1", "\"passed\":0").replace("\"refused\":0", "\"refused\":1")
+            .replace("\"refusals\":[]", """"refusals":[{"name":"shop.invoice.total","why":"engine gap"}]""")
+            .replace("\"stdout\":\"\"", "\"stdout\":\"partial output\"")
+        val root = runTests(receipt, 1).resultsViewer.testsRootNode
+        assertTrue("engine gap" in root.consoleText())
+        assertTrue("partial output" in root.consoleText())
+        assertEquals(listOf("shop.total"), retrySelection().failures.map { it.name })
     }
 
     fun testInstalledBloodShopFailureAndRetry() {

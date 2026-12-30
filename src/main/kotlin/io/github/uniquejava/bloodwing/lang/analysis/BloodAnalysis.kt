@@ -32,8 +32,12 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val parameterLists = mutableSetOf<Int>()
     val signatures = mutableSetOf<Int>()
     val functionBodies = mutableMapOf<Int, BloodDeclaration>()
-    /** Qualified test names by the source offset of the test keyword. */
-    val testNames = mutableMapOf<Int, String>()
+
+    class TestDeclaration(val namespace: String, title: String) {
+        val qualifiedName = if (namespace.isEmpty()) title else "$namespace.$title"
+    }
+
+    val tests = mutableMapOf<Int, TestDeclaration>()
     val sections = mutableMapOf<Int, String>()
 
     init {
@@ -159,7 +163,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     bodies.clear()
                 }
                 "{" -> bodies.addLast(i)
-                "test" -> if (bodies.isEmpty() && !namespace.startsWith('<')) {
+                "test", "prop" -> if (bodies.isEmpty() && !namespace.startsWith('<')) {
                     val end = stringEnds[i + 1] ?: continue
                     testBody = testBodyStart(end + 1) ?: continue
                     testKeyword = i
@@ -169,7 +173,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     lexer.start(source, starts[testKeyword + 1], starts[testBody], 0)
                     val title = lexer.stringValue(literalHoles = true) ?: continue
                     if (title.isEmpty() || '\u0000' in title) continue
-                    testNames[starts[testKeyword]] = if (namespace.isEmpty()) title else "$namespace.$title"
+                    tests[starts[testKeyword]] = TestDeclaration(namespace, title)
                 }
                 "const" -> if (bodies.isEmpty() && word(i + 2) == ":") {
                     add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, declaredType = typeAt(i + 3)))

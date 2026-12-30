@@ -402,7 +402,8 @@ class BloodRunTest : BasePlatformTestCase() {
             VfsUtil.saveText(file.virtualFile, file.text.replace("hi", "new"))
             VfsUtil.saveText(other.virtualFile, other.text.replace("bye", "hi"))
         }
-        expectException(ExecutionException::class.java) { runOutput(selected) }
+        val error = expectException(ExecutionException::class.java) { runOutput(selected) }
+        assertTrue(error.message.orEmpty(), "exit code 2" in error.message.orEmpty())
     }
 
     fun testUnqualifiedTitleStartingWithDashIsAFilterValue() {

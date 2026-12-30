@@ -62,7 +62,7 @@ internal data class BloodRunTarget(
     val directory: String,
     val entry: String,
     val kind: BloodRunKind = BloodRunKind.PROGRAM,
-    val failures: List<ListedTest> = emptyList(),
+    val failures: List<BloodTestId> = emptyList(),
 ) {
     val displayName: String
         get() = when (kind) {
@@ -90,37 +90,42 @@ internal data class BloodRunTarget(
         if (executable == null) throw ExecutionException("Install the Blood toolchain or add blood to PATH.")
         validationError()?.let { throw ExecutionException(it) }
         fun command() = GeneralCommandLine(executable.toString()).withWorkingDirectory(Path.of(directory))
-        if (failures.isNotEmpty()) {
-            val names = failures.map { it.name }
-            fun retry(selectors: List<String>) = command().withParameters("test").withParameters(selectors)
-                .withParameters("--exact").withParameters(names.flatMap(::testFilter))
-            fun matches(selectors: List<String>): Boolean {
-                val tests = listedTests(listTests(retry(selectors).withParameters("--list", "--json")), includeSkipped = true)
-                return tests.size == failures.size && tests.toSet() == failures.toSet()
-            }
-            val local = listOf(".")
-            if (matches(local)) return retry(local)
-            if (names.none { it.startsWith('-') } && matches(names)) return retry(names)
-            throw ExecutionException("Cannot uniquely select the failed Blood tests in $directory.")
-        }
         when (kind) {
             BloodRunKind.PROGRAM -> return command().withParameters("run", entry)
-            BloodRunKind.PACKAGE -> return packageTests(::command, listTests)
-            BloodRunKind.RELATED -> return command().withParameters("test", entry)
+            BloodRunKind.PACKAGE -> if (failures.isEmpty()) return packageTests(::command, listTests)
+            BloodRunKind.RELATED -> if (failures.isEmpty()) return command().withParameters("test", entry)
             BloodRunKind.SINGLE_TEST -> Unit
         }
 
-        fun test(selector: String) = command().withParameters("test", selector, "--exact").withParameters(testFilter(entry))
-        fun matches(selector: String) =
-            listedTests(listTests(test(selector).withParameters("--list", "--json")), includeSkipped = true).map { it.name }
+        val names = if (failures.isEmpty()) listOf(entry) else failures.map { it.name }.distinct()
+        fun test(selectors: List<String>) = command().withParameters("test").withParameters(selectors)
+            .withParameters("--exact").withParameters(names.flatMap(::testFilter))
+        fun matches(selectors: List<String>) =
+            listedTests(listTests(test(selectors).withParameters("--list", "--json")), includeSkipped = true)
+
+        val directorySelector = listOf(".")
+        val selected = matches(directorySelector)
+        if (failures.isNotEmpty()) {
+            fun exact(tests: List<BloodTestId>) = tests.size == failures.size && tests.toSet() == failures.toSet()
+            if (exact(selected)) return test(directorySelector)
+            // A nested workspace member can have the very same qualified name.
+            val files = runReadAction {
+                val base = LocalFileSystem.getInstance().findFileByPath(directory)
+                val root = base?.owningWorkspace() ?: base
+                failures.mapNotNull { it.path?.let { path -> root?.findFileByRelativePath(path)?.path } }.distinct()
+            }
+            if (files.isNotEmpty() && exact(matches(files))) return test(files)
+            if (names.none { it.startsWith('-') } && exact(matches(names))) return test(names)
+            throw ExecutionException("Cannot uniquely select the failed Blood tests in $directory.")
+        }
 
         // Without an explicit directory, Blood also searches sibling workspace members.
         // Recheck the full name even on rerun, since --exact accepts dotted suffixes.
-        val local = matches(".")
-        if (local.singleOrNull() == entry) return test(".")
+        val local = selected.map { it.name }
+        if (local.singleOrNull() == entry) return test(directorySelector)
         // A positional target gives the full name precedence over other suffix matches.
-        if (local.count { it == entry } == 1 && !entry.startsWith('-') && matches(entry).singleOrNull() == entry) {
-            return test(entry)
+        if (local.count { it == entry } == 1 && !entry.startsWith('-') && matches(names).singleOrNull()?.name == entry) {
+            return test(names)
         }
         throw ExecutionException("Cannot uniquely select Blood test '$entry'. Check the name and run it from the gutter.")
     }
@@ -167,9 +172,9 @@ internal data class BloodRunTarget(
 
 private fun testFilter(name: String) = if (name.startsWith('-')) listOf("-k=$name") else listOf("-k", name)
 
-internal data class ListedTest(val name: String, val path: String?)
+internal data class BloodTestId(val name: String, val path: String?)
 
-private fun listedTests(listing: String, includeSkipped: Boolean = false): List<ListedTest> {
+private fun listedTests(listing: String, includeSkipped: Boolean = false): List<BloodTestId> {
     fun invalid(): Nothing = throw ExecutionException("Cannot read the Blood test selection.")
     val result = try {
         JsonParser.parseString(listing)
@@ -178,7 +183,7 @@ private fun listedTests(listing: String, includeSkipped: Boolean = false): List<
     }
     if (!result.isJsonObject || result.asJsonObject["ok"] != JsonPrimitive(true)) invalid()
     // A skipped test appears in exclusions. Let the Run console show Blood's reason.
-    val tests = mutableListOf<ListedTest>()
+    val tests = mutableListOf<BloodTestId>()
     val keys = if (includeSkipped) listOf("choices", "exclusions") else listOf("choices")
     for (key in keys) {
         val rows = result.asJsonObject[key]
@@ -190,7 +195,7 @@ private fun listedTests(listing: String, includeSkipped: Boolean = false): List<
             if (name?.isJsonPrimitive != true || !name.asJsonPrimitive.isString) invalid()
             val path = row.asJsonObject["path"]
             if (path != null && (!path.isJsonPrimitive || !path.asJsonPrimitive.isString)) invalid()
-            tests.add(ListedTest(name.asString, path?.asString))
+            tests.add(BloodTestId(name.asString, path?.asString))
         }
     }
     return tests
@@ -219,7 +224,7 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
         target.validationError()?.let { throw RuntimeConfigurationError(it) }
     }
 
-    internal fun listTests(command: GeneralCommandLine): String {
+    private fun listTests(command: GeneralCommandLine): String {
         val progress = ProgressManager.getInstance()
         return progress.runProcessWithProgressSynchronously(ThrowableComputable<String, ExecutionException> {
             val handler = CapturingProcessHandler(command)
@@ -233,25 +238,31 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
                 } catch (_: IllegalArgumentException) {
                     null
                 }
-                throw ExecutionException(reason?.takeIf { it.isNotBlank() } ?: output.stderr.trim().ifEmpty {
-                    if (target.kind == BloodRunKind.PACKAGE) "Cannot select Blood tests in ${target.directory}."
-                    else "Cannot find Blood test '${target.entry}'. Check the name and run it from the gutter."
-                })
+                val details = listOf(
+                    "Blood test selection failed (exit code ${output.exitCode})",
+                    reason?.takeIf { it.isNotBlank() } ?: output.stdout.trim(),
+                    output.stderr.trim(),
+                )
+                throw ExecutionException(details.filter { it.isNotEmpty() }.joinToString("\n"))
             }
             output.stdout
         }, "Selecting Blood Tests", true, project)
+    }
+
+    internal fun start(selection: BloodRunTarget): ProcessHandler {
+        val command = selection.commandLine(TrustedProjects.isProjectTrusted(project), findBlood(), ::listTests)
+        val factory = ProcessHandlerFactory.getInstance()
+        val process = if (selection.kind == BloodRunKind.PROGRAM) factory.createColoredProcessHandler(command)
+        else factory.createProcessHandler(command.withParameters("--json"))
+        ProcessTerminatedListener.attach(process)
+        return process
     }
 
     override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
         val selection = target
         if (selection.kind != BloodRunKind.PROGRAM) return BloodTestState(this, selection)
         return object : CommandLineState(environment) {
-            override fun startProcess(): ProcessHandler {
-                val command = selection.commandLine(TrustedProjects.isProjectTrusted(project), findBlood(), ::listTests)
-                return ProcessHandlerFactory.getInstance().createColoredProcessHandler(command).also {
-                    ProcessTerminatedListener.attach(it)
-                }
-            }
+            override fun startProcess() = start(selection)
         }
     }
 }
@@ -260,12 +271,8 @@ internal class BloodTestState(
     private val configuration: BloodRunConfiguration,
     val selection: BloodRunTarget,
 ) : RunProfileState {
-    override fun execute(executor: Executor, runner: ProgramRunner<*>) = with(configuration) {
-        val command = selection.commandLine(TrustedProjects.isProjectTrusted(project), findBlood(), ::listTests)
-        val process = ProcessHandlerFactory.getInstance().createProcessHandler(command.withParameters("--json"))
-        ProcessTerminatedListener.attach(process)
-        testResult(executor, process, selection)
-    }
+    override fun execute(executor: Executor, runner: ProgramRunner<*>) =
+        configuration.testResult(executor, configuration.start(selection), selection)
 }
 
 private class BloodRunEditor(private val kind: BloodRunKind) : SettingsEditor<BloodRunConfiguration>() {

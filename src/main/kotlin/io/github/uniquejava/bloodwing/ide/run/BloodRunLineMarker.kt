@@ -63,9 +63,10 @@ private class BloodGutterRunAction : RunContextAction(DefaultRunExecutor.getRunE
 internal fun PsiFile.testTarget(offset: Int): BloodRunTarget? {
     val source = virtualFile ?: return null
     val document = viewProvider.document ?: return null
-    val name = BloodAnalysis.current(document, source.url).testNames[offset] ?: return null
+    val test = BloodAnalysis.current(document, source.url).tests[offset] ?: return null
+    if (findElementAt(offset)?.textMatches("test") != true) return null
     val directory = source.bloodSources()?.packageDir ?: return null
-    return BloodRunTarget(directory.path, name, BloodRunKind.SINGLE_TEST)
+    return BloodRunTarget(directory.path, test.qualifiedName, BloodRunKind.SINGLE_TEST)
 }
 
 internal fun PsiFile.mainTargets(): Map<Int, BloodRunTarget> {

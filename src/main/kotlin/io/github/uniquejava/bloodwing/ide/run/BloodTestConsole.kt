@@ -3,8 +3,8 @@ package io.github.uniquejava.bloodwing.ide.run
 import com.intellij.execution.DefaultExecutionResult
 import com.intellij.execution.Executor
 import com.intellij.execution.process.ProcessHandler
-import com.intellij.execution.process.ProcessOutputTypes
 import com.intellij.execution.process.ProcessOutputType
+import com.intellij.execution.process.ProcessOutputTypes
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.execution.testframework.TestConsoleProperties
 import com.intellij.execution.testframework.actions.AbstractRerunFailedTestsAction
@@ -55,7 +55,7 @@ private class BloodTestProperties(
     val process: ProcessHandler,
     val directory: String,
 ) : SMTRunnerConsoleProperties(configuration, "Blood", executor), SMCustomMessagesParsing {
-    @Volatile var failures: List<ListedTest> = emptyList()
+    @Volatile var failures: List<BloodTestId> = emptyList()
 
     override fun createTestEventsConverter(name: String, properties: TestConsoleProperties) =
         BloodTestConverter(name, this)
@@ -78,32 +78,41 @@ private class BloodTestConverter(name: String, private val run: BloodTestPropert
             }
             readTestReport(output, exitCode)
         } catch (e: IllegalArgumentException) {
-            val name = "Blood test run"
-            processor.onTestStarted(TestStartedEvent(name, null).apply { setConfig(true) })
-            processor.onTestFailure(TestFailedEvent(name, "${e.message} (exit code $exitCode)", output, true, null, null))
-            processor.onTestFinished(TestFinishedEvent(name, null))
+            showProblem("${e.message} (exit code $exitCode)", output)
             return
         }
         processor.onUncapturedOutput(report.summary + "\n", ProcessOutputTypes.STDOUT)
-        run.failures = report.tests.filter { it.failed }.map { ListedTest(it.name, it.path) }
+        run.failures = report.tests.filter { it.failed }.map { it.id }
         val sources = testSources(run.directory, report.tests)
-        for ((namespace, tests) in report.tests.groupBy { sources.getValue(it.name).namespace }) {
+        for ((namespace, tests) in report.tests.groupBy { sources.getValue(it.id).namespace }) {
             processor.onSuiteStarted(TestSuiteStartedEvent(namespace, null))
-            for (test in tests) show(test, sources.getValue(test.name).url)
+            for (test in tests) show(test, sources.getValue(test.id).url)
             processor.onSuiteFinished(TestSuiteFinishedEvent(namespace))
         }
+        if (report.problem.isNotEmpty()) showProblem(report.problem, null)
     }
 
-    private fun show(test: BloodTest, url: String?) {
-        val name = test.name
+    private fun showProblem(message: String, output: String?) {
+        val name = "Blood test run"
+        processor.onTestStarted(TestStartedEvent(name, null).apply { setConfig(true) })
+        processor.onTestFailure(TestFailedEvent(name, message, output, true, null, null))
+        processor.onTestFinished(TestFinishedEvent(name, null))
+    }
+
+    private fun show(test: BloodTestResult, url: String?) {
+        val name = test.id.name
         processor.onTestStarted(TestStartedEvent(name, url))
-        if (test.cached) processor.onTestOutput(TestOutputEvent(name, "Cached pass\n", true))
+        if (test.cached) {
+            val message = if (test.outcome == TestOutcome.PASSED) "Cached pass" else "Cached result"
+            processor.onTestOutput(TestOutputEvent(name, "$message\n", true))
+        }
         if (test.stdout.isNotEmpty()) processor.onTestOutput(TestOutputEvent(name, test.stdout, true))
         if (test.stderr.isNotEmpty()) processor.onTestOutput(TestOutputEvent(name, test.stderr, false))
-        when (test.stop) {
-            "Complete" -> Unit
-            "Skipped" -> processor.onTestIgnored(TestIgnoredEvent(name, test.detail, null))
-            else -> processor.onTestFailure(TestFailedEvent(name, test.detail, null, test.stop != "Failed", null, null))
+        when (test.outcome) {
+            TestOutcome.PASSED -> Unit
+            TestOutcome.SKIPPED -> processor.onTestIgnored(TestIgnoredEvent(name, test.detail, null))
+            TestOutcome.FAILED, TestOutcome.ERROR, TestOutcome.REFUSED ->
+                processor.onTestFailure(TestFailedEvent(name, test.detail, null, test.outcome == TestOutcome.ERROR, null, null))
         }
         processor.onTestFinished(TestFinishedEvent(name, null))
     }
