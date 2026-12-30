@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.changelog.Changelog
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
@@ -10,7 +11,11 @@ plugins {
 }
 
 group = "io.github.uniquejava"
-// `version` is in gradle.properties, where the release workflow raises it.
+val pluginVersion = file("gradle.properties").inputStream().use { Properties().apply { load(it) } }
+    .getProperty("version")
+check(!pluginVersion.isNullOrBlank() && version.toString() == pluginVersion) {
+    "Set version in the project's gradle.properties. Version overrides are unsupported."
+}
 
 repositories {
     mavenCentral()
@@ -61,7 +66,7 @@ intellijPlatform {
             providers.gradleProperty("verifyIde").orNull?.let { local(file(it)) }
         }
     }
-    // Without these variables `signPlugin` is skipped. See "Releasing" in README.md.
+    // Without these variables `signPlugin` is skipped. See "Releasing" in CONTRIBUTING.md.
     signing {
         certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
         privateKey = providers.environmentVariable("PRIVATE_KEY")

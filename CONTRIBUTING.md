@@ -23,9 +23,12 @@ In [shop.blood](test-project/src/shop.blood), compare the `qty` hints in `Line.t
 
 Automatic CI runs only on new version tags. Run `./gradlew test buildPlugin` locally before pushing changes. Branch pushes and pull requests do not trigger builds, and there is no scheduled build.
 
-Review **Unreleased** in [CHANGELOG.md](CHANGELOG.md). Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to publish. The [release workflow](.github/workflows/release.yml) tests that commit, checks the plugin, and publishes the unsigned ZIP and release notes on GitHub. The tag supplies the version. Leave `gradle.properties` unchanged.
+Set the version once in [gradle.properties](gradle.properties). To release `0.4.0-beta` as `0.4.0`, remove `-beta`, review **Unreleased** in [CHANGELOG.md](CHANGELOG.md), and run `./gradlew patchChangelog`. Commit both files together on `main` and push the commit. The [release workflow](.github/workflows/release.yml) requires a stable version and its release notes.
 
-To publish a signed build to JetBrains Marketplace, run **Actions → Release** on `main`. This workflow defaults to a dry run and creates its own tag when publishing. For a development version ending in `-beta`, choosing `patch` removes the suffix and keeps the numeric version.
+- **GitHub** — Run `version=$(.github/scripts/release-version.sh tag) && git push origin "refs/tags/v$version"` from the repository root. The script creates a local tag from the committed version. CI rejects a mismatched tag before building the unsigned ZIP.
+- **JetBrains Marketplace** — Run **Actions → Release** on the same `main` commit. The default dry run checks and signs without publishing. A live run publishes to Marketplace and attaches the signed ZIP to the matching GitHub release, creating the tag and release if needed.
+
+After release, fetch the tag if needed and run `.github/scripts/release-version.sh next`. Choose `minor` for `0.5.0-beta` or `patch` for `0.4.1-beta` after `0.4.0`. There is no default. Commit the resulting change to `gradle.properties` to start the next development cycle.
 
 ## Commit messages
 

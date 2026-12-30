@@ -99,7 +99,7 @@ After a lexer change, run the tests with `BLOOD_CORPUS` set to a fresh clone. Va
 - [IntelliJ Platform Gradle Plugin](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html)
 - [Plugin Verifier](https://github.com/JetBrains/intellij-plugin-verifier): run `./gradlew verifyPlugin` after using a new platform API. It checks the oldest and newest supported IDEs, set in `build.gradle.kts`; add an installed one with `-PverifyIde="/path/to/IntelliJ IDEA.app"`. The first run downloads the IDEs and takes several minutes.
 
-Use `version` in `gradle.properties` for local builds, reinstalls and IDEA run configurations. Leave it unchanged for fixes and features unless the user requests a version change. Keep notes under Unreleased in `CHANGELOG.md`.
+Use `version` in `gradle.properties` for local builds, reinstalls, IDEA run configurations, tags and both release channels. Leave it unchanged for fixes and features unless the user requests a version change. When starting the next development cycle after release, ask the user to choose the next minor or patch version. Show both concrete `-beta` versions based on the current release before running `.github/scripts/release-version.sh next`. Keep notes under Unreleased in `CHANGELOG.md`.
 
 Releases go through `.github/workflows/release.yml`, described in [Releasing](CONTRIBUTING.md#releasing). Change notes come from `CHANGELOG.md`. Keep them out of `plugin.xml`. Never commit or print signing keys or the Marketplace token, and start a release only when asked.
 

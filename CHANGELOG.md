@@ -1,6 +1,6 @@
 # Changelog
 
-Write changes under **Unreleased** as you make them. The release workflow turns that section into the next version's notes.
+Write changes under **Unreleased** as you make them. Run `./gradlew patchChangelog` when preparing the release commit.
 
 ## [Unreleased]
 
@@ -11,6 +11,10 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 - Inspect Blood tests by namespace in the IDE test runner, double-click a failure to open its assertion and use **Rerun Failed Tests** to retry just the failures.
 - Type `.` to complete custom enum variants in field values, typed locals, returns and patterns. In `match`, completion skips variants already covered by simple unguarded arms.
 - Complete pattern-bound locals in conditions, match arms and after `let … else`, including inside `$name` and `${name}`. Known payload types also drive member completion, type hints and Parameter Info.
+
+### Changed
+
+- Local builds, Git tags, GitHub releases and JetBrains Marketplace builds now use the same version from `gradle.properties`.
 
 ## [0.3.1] - 2026-12-29
 
