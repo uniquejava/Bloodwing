@@ -425,17 +425,45 @@ class BloodCompletionTest : BasePlatformTestCase() {
         complete(pattern, "Paid", pattern.replace("Pa<caret>id(", "Paid(<caret>"))
     }
 
+    fun testCustomEnumKeepsNamedArgumentsAndBindings() {
+        val expression = status + "fn f() -> Status { .Pa<caret>id { at: 7 } }"
+        complete(expression, "Paid", expression.replace("Pa<caret>id { ", "Paid { <caret>"))
+        val pattern = status + "fn f(s: Status) { match s { .Pa<caret>id { at } => at } }"
+        complete(pattern, "Paid", pattern.replace("Pa<caret>id { ", "Paid { <caret>"))
+        val condition = status + "fn f(s: Status) { if s is .Pa<caret> { return } }"
+        complete(condition, "Paid", condition.replace("Pa<caret>", "Paid(<caret>)"))
+        val pair = condition.replace("at: u64", "at: u64, by: str")
+        complete(pair, "Paid", pair.replace("Pa<caret>", "Paid { <caret> }"))
+    }
+
     fun testCustomEnumMatchFiltersOnlyUnrestrictedPayloads() {
         val header = "enum Status { Open, Paid { at: u64 }, Closed }\nfn f(s: Status) { match s { "
         fun choices(arms: String) = names(header + arms + " } }")
         val all = setOf("Open", "Paid", "Closed")
         val remaining = all - "Paid"
         assertEquals(remaining, choices(".Paid(_) => 1, .<caret>"))
+        assertEquals(remaining, choices(".Paid(_at) => 1, .<caret>"))
+        assertEquals(remaining, names("const mark: u64 = 7\n" + header + ".Paid(mark) => mark, .<caret> } }"))
         assertEquals(remaining, choices(".<caret>Open => 0\n .Paid(at) => at"))
         assertEquals(all, choices(".Paid(7) => 1, .Paid(at) if at > 5 => 2, .<caret>"))
         assertEquals(all, choices(".Paid(true) => 1, .Paid(MAX) => 2, .Paid(.Some(_)) => 3, .<caret>"))
         assertEquals(all, choices("// .Open => 0\n .Paid(3) => match s { .Closed => 0, .Paid(_) => 1 }\n .<caret>"))
         assertEquals(all, choices(".Open if ready => 0, .<caret>Paid(at) => at"))
+    }
+
+    fun testCustomEnumMatchRecognizesBareQualifiedAndNamedPatterns() {
+        val header = "enum State { Open, Paid { at: u64 }, Pair { a: u64, b: u64 } }\nfn f(s: State) { match s { "
+        fun choices(arm: String) = names(header + arm + " => 0, .<caret> } }")
+        assertEquals(setOf("Paid", "Pair"), choices("Open"))
+        for (pattern in listOf("State.Paid(at)", "Paid(_)", ".Paid { at }", ".Paid { at: _ }")) {
+            assertEquals(pattern, setOf("Open", "Pair"), choices(pattern))
+        }
+        for (pattern in listOf(".Pair { a, b }", ".Pair { b: value, .. }", "State.Pair { .. }")) {
+            assertEquals(pattern, setOf("Open", "Paid"), choices(pattern))
+        }
+        for (pattern in listOf(".Pair { a: 7, b }", ".Pair { b }", ".Pair { a, b } if a > 0", "Other.Open")) {
+            assertEquals(pattern, setOf("Open", "Paid", "Pair"), choices(pattern))
+        }
     }
 
     fun testCustomEnumRequiresAnUnambiguousType() {
@@ -452,8 +480,11 @@ class BloodCompletionTest : BasePlatformTestCase() {
 
     fun testCustomEnumArmDoesNotBorrowMembersFromThePreviousBody() {
         val header = status + "fn f(s: Status, label: str) -> str { match s { .Open => label\n "
+        assertEquals(setOf("Paid"), names(header + ".<caret> } }"))
         assertEquals(setOf("Paid"), names(header + ".<caret>Paid(at) => \"paid\" } }"))
-        assertContainsElements(names(header + ".<caret>trim()\n .Paid(_) => \"paid\" } }"), "trim")
+        val chain = names(header + ".<caret>trim()\n .Paid(7) => \"paid\" } }")
+        assertContainsElements(chain, "trim")
+        assertDoesntContain(chain, "Paid")
     }
 
     fun testCustomEnumShadowingLeavesExplicitStandardPathsAvailable() {

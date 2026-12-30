@@ -3,6 +3,7 @@ package io.github.uniquejava.bloodwing.ide.completion
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 import io.github.uniquejava.bloodwing.lang.analysis.effectClauses
 import io.github.uniquejava.bloodwing.lang.analysis.remainingVariants
 import io.github.uniquejava.bloodwing.lang.analysis.startsArm
@@ -14,7 +15,7 @@ import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 internal sealed interface Snippet {
     data object Attribute : Snippet
     data object Variant : Snippet
-    data object RecordVariant : Snippet
+    data class RecordVariant(val reuseFields: Boolean) : Snippet
     data object EffectKeyword : Snippet
     data object EffectValue : Snippet
     data object Main : Snippet
@@ -166,14 +167,14 @@ internal class BloodCompletions(
     }
 
     private fun dotChoices(open: Int, clause: String?): List<Suggestion> {
-        fun variants(type: String, match: Boolean = false): List<Suggestion> {
-            val all = scope.namespace.variants(type)
-            val choices = if (match) file.remainingVariants(open, caret - 1, all, scope.namespace.constants.keys) else all
+        fun variants(type: String, choices: List<BloodVariant> = scope.namespace.variants(type)): List<Suggestion> {
+            val existingFields = hasNamedPayload()
             return choices.map { variant ->
                 val args = variant.fields.joinToString {
-                    if (it.name.isEmpty()) it.declaredType else "${it.name}: ${it.declaredType}"
+                    if (variant.positional) it.declaredType else "${it.name}: ${it.declaredType}"
                 }.ifEmpty { null }
-                val snippet = if (variant.requiresBraces) Snippet.RecordVariant else Snippet.Variant
+                val named = !variant.positional && variant.fields.isNotEmpty() && existingFields
+                val snippet = if (variant.requiresBraces || named) Snippet.RecordVariant(named) else Snippet.Variant
                 Suggestion(variant.name, type, args, snippet = snippet)
             }
         }
@@ -181,20 +182,34 @@ internal class BloodCompletions(
         val expected = when {
             word(before) == "return" -> file.returnType(open)
             word(before) == "=" -> scope.initializerType
-            word(before) == ":" -> initializerDeclaration(open)?.singleOrNull { it.name == word(before - 1) }?.type
+            word(before) == ":" -> initializerFieldDeclarations(open)?.singleOrNull { it.name == word(before - 1) }?.type
             before in file.patternTests -> scope.patternSubjectType(before)
             else -> {
                 // On a new line, .Some starts a value but .get_cloned continues the previous expression.
                 val members = scope.members(before, clause).map { it.suggestion() }
-                val subject = if (file.startsArm(open, caret - 1)) scope.matchSubjectType(open) else null
-                val type = subject ?: tailType(open) ?: return members
-                val choices = variants(type, match = subject != null)
+                if (file.startsArm(open, caret - 1)) {
+                    val declaration = scope.matchSubjectType(open)?.let { scope.namespace.types[it] }
+                    if (declaration != null && declaration.variants.isNotEmpty()) {
+                        if (next > caret && word(caret).first().isLowerCase() && members.isNotEmpty()) return members
+                        return variants(declaration.name, file.remainingVariants(open, caret - 1, declaration))
+                    }
+                }
+                val type = tailType(open) ?: return members
+                val choices = variants(type)
                 if (choices.isEmpty()) return members
                 if (next > caret && word(caret).first().isUpperCase()) return choices
                 return choices + members.filterNot { it.name.firstOrNull()?.isUpperCase() == true }
             }
         }
         return variants(expected.orEmpty())
+    }
+
+    private fun hasNamedPayload(): Boolean {
+        if (word(next) != "{") return false
+        // In "if s is .Paid { ... }" the block belongs to the condition.
+        if (caret - 2 !in file.patternTests || file.controlHead(next) !in BloodWords.CONDITION_HEADS) return true
+        val close = file.forEachTopLevel(next + 1) {}
+        return word(close + 1) in listOf("{", "&&", "||")
     }
 
     private fun tailType(open: Int): String? {
@@ -336,7 +351,7 @@ internal class BloodCompletions(
         return false
     }
 
-    private fun initializerDeclaration(open: Int): List<BloodSymbol>? {
+    private fun initializerFieldDeclarations(open: Int): List<BloodSymbol>? {
         if (word(open) != "{" || open in file.functionBodies) return null
         val declared = scope.namespace.fields[word(open - 1)] ?: return null
         // A bare type name can also end a condition, a signature or a declaration.
@@ -356,7 +371,7 @@ internal class BloodCompletions(
     private fun initializerFields(allowFill: Boolean): List<Suggestion>? {
         if (word(caret - 1) != "{" && word(caret - 1) != "," && !startsLine) return null
         val open = file.enclosingDelimiter(caret)
-        val declared = initializerDeclaration(open) ?: return null
+        val declared = initializerFieldDeclarations(open) ?: return null
         val used = mutableSetOf<String>()
         var update = false
         var typeEnd = -1

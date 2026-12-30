@@ -113,9 +113,9 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 element = element.withInsertHandler { context, _ ->
                     context.insertAfterName(": ")
                 }
-            } else if (item.snippet == Snippet.RecordVariant) {
+            } else if (item.snippet is Snippet.RecordVariant) {
                 element = element.withTailText(" { ${item.args} }", true).withInsertHandler { context, _ ->
-                    context.insertAfterName(" { ", " }")
+                    context.insertAfterName(" { ", " }", reuseDelimiter = item.snippet.reuseFields)
                 }
             } else if (item.args != null || replaceName) {
                 if (item.args != null) element = element.withTailText("(${item.args})", true)
@@ -201,7 +201,7 @@ private fun BloodLexer.skipTrivia() {
 
 /** Tab replaces the rest of a name. Enter leaves that suffix for us to remove. */
 internal fun InsertionContext.insertAfterName(
-    beforeCaret: String, afterCaret: String = "", separateValues: Boolean = false,
+    beforeCaret: String, afterCaret: String = "", separateValues: Boolean = false, reuseDelimiter: Boolean = true,
 ) {
     val end = tailOffset
     val text = document.charsSequence
@@ -213,7 +213,7 @@ internal fun InsertionContext.insertAfterName(
     val field = beforeCaret.startsWith(':')
     if (field && completionChar == ':') setAddCompletionChar(false)
     val delimiter = if (field) BloodTokenTypes.COLON else BloodTokenTypes.LBRACE
-    if (lexer.tokenType == delimiter) {
+    if (reuseDelimiter && lexer.tokenType == delimiter) {
         lexer.advance()
         lexer.skipTrivia()
         val value = lexer.tokenStart - (nameEnd - end)

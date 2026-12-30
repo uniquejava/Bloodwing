@@ -217,9 +217,13 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         forEachTopLevel(from) { i ->
             val name = word(i)
             if (!name.first().isLetter() && !name.startsWith('_')) return@forEachTopLevel
-            if (name in BloodWords.RESERVED || name == "pub") return@forEachTopLevel
-            val fields = when (word(i + 1)) {
-                "{" -> bindings(i + 2)
+            if (name in BloodWords.RESERVED) return@forEachTopLevel
+            val next = word(i + 1)
+            if (name == "pub" && i + 1 !in lineSeparators &&
+                (next.firstOrNull()?.isLetter() == true || next.startsWith('_'))
+            ) return@forEachTopLevel
+            val fields = when (next) {
+                "{" -> bindings(i + 2, fullTypes = true)
                 "(" -> positionalFields(i + 2)
                 else -> emptyList()
             }
@@ -232,9 +236,8 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         while (i < words.size && word(i) != ")") {
             val end = declaredTypeEnd(i)
             if (end == i) break
-            add(BloodSymbol("", typeText(i, end)))
-            if (word(end) != ",") break
-            i = end + 1
+            add(BloodSymbol(size.toString(), typeText(i, end)))
+            i = if (word(end) == ",") end + 1 else end
         }
     }
 
@@ -276,7 +279,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
         if (word(open) != "(") return null
         parameterLists.add(open)
-        val args = bindings(open + 1, parameters = true)
+        val args = bindings(open + 1, fullTypes = true)
         // Recognize declarations like fn std.Box.new<T>(...) without indexing them under std.
         if (nameIndex > i + 3) return null
         var j = forEachTopLevel(open + 1) {}
@@ -367,7 +370,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
     }
 
-    private fun bindings(from: Int, parameters: Boolean = false): List<BloodSymbol> = buildList {
+    private fun bindings(from: Int, fullTypes: Boolean = false): List<BloodSymbol> = buildList {
         var typeEnd = from
         forEachTopLevel(from) { i ->
             if (i < typeEnd) return@forEachTopLevel
@@ -375,7 +378,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 declarationColons.add(i + 1)
                 val modifier = word(i - 1)
                 val mode = if (modifier == "move" || modifier == "mut") modifier else ""
-                val type = if (parameters) {
+                val type = if (fullTypes) {
                     typeEnd = declaredTypeEnd(i + 2)
                     val declared = typeText(i + 2, typeEnd)
                     if (word(typeEnd) == "fails" && word(typeEnd + 1) == "E") "$declared fails E" else declared

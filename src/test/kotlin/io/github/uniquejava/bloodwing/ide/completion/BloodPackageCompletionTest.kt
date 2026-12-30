@@ -137,6 +137,26 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         myFixture.checkResult("namespace shop\nfn g() -> Event { .Note { <caret> } }")
     }
 
+    fun testCustomEnumPreservesContextualNamesAndCompletePayloadTypes() {
+        shop("""
+            enum Event {
+                pub(u64)
+                pub Stop
+                Pair(u64
+                    str)
+                Run { name: str, run: fn(u64) -> u64 }
+            }
+        """.trimIndent())
+        open("fn f() -> Event { .<caret> }")
+        val signatures = myFixture.completeBasic().associate { item ->
+            val display = LookupElementPresentation()
+            item.renderElement(display)
+            item.lookupString to display.tailText
+        }
+        assertEquals(mapOf("pub" to "(u64)", "Stop" to null, "Pair" to "(u64, str)",
+            "Run" to " { name: str, run: fn(u64) -> u64 }"), signatures)
+    }
+
     fun testCustomEnumDuringIndexingAndConflictingEdits() {
         val sibling = shop("enum Status { Open, Paid { at: u64 } }")
         open("enum Local { A, B }\nfn f(s: Status) { let n: Local = .A\n match s { .<caret> } }")

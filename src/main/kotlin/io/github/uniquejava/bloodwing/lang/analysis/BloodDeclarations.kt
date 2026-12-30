@@ -17,8 +17,9 @@ internal data class BloodSymbol(
 }
 
 internal data class BloodVariant(val name: String, val fields: List<BloodSymbol>) {
-    // Positional fields have no name. A single named field also accepts positional syntax.
-    val requiresBraces get() = fields.size > 1 && fields.first().name.isNotEmpty()
+    // The compiler numbers positional fields from zero. A single named field accepts both forms.
+    val positional get() = fields.firstOrNull()?.name == "0"
+    val requiresBraces get() = fields.size > 1 && !positional
 }
 
 /** File facts retain source identity even when a namespace is reopened later. */
