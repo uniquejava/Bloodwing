@@ -44,3 +44,8 @@ grep -Fx 'version = 1.2.4-beta' gradle.properties
 reject 'Commit gradle.properties' tag
 git commit -qam development
 reject 'Expected a stable version' tag
+
+git tag v1.2.4
+git restore --source=v1.2.3 gradle.properties
+git commit -qam stale
+reject 'v1.2.4' next

@@ -23,10 +23,11 @@ case "${1:-}" in
     ;;
   next)
     major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
-    git merge-base --is-ancestor "refs/tags/v$version" HEAD || {
-      echo "Expected a release tag v$version on this branch" >&2
+    latest=$(git tag --merged HEAD --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found=1 }')
+    if [[ $latest != "v$version" ]]; then
+      echo "Expected v$version, latest local release tag on this branch is ${latest:-missing}" >&2
       exit 1
-    }
+    fi
     minor_version="$major.$((minor + 1)).0-beta"
     patch_version="$major.$minor.$((patch + 1))-beta"
     printf 'After %s, choose minor (%s) or patch (%s): ' "$version" "$minor_version" "$patch_version" >&2

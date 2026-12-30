@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.sha }}
 
 jobs:
   github-release:
@@ -44,10 +44,7 @@ jobs:
       - name: Publish the installable ZIP on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Bloodwing $GITHUB_REF_NAME" --notes-file build/release-notes.md \
-            "build/distributions/Bloodwing-$VERSION.zip"
+        run: .github/scripts/github-release.sh "build/distributions/Bloodwing-$VERSION.zip"
 
   marketplace:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -93,7 +90,9 @@ jobs:
           PRIVATE_KEY_PASSWORD: ${{ secrets.PRIVATE_KEY_PASSWORD }}
         run: |
           ./gradlew signPlugin --no-configuration-cache --console=plain
-          test -f "build/distributions/idea-blood-$VERSION-signed.zip"
+          asset="build/distributions/idea-blood-$VERSION-signed.zip"
+          test -f "$asset"
+          echo "SIGNED_ZIP=$asset" >> "$GITHUB_ENV"
 
       - name: Release notes
         run: ./gradlew getChangelog --no-header --no-links --output-file=build/release-notes.md --console=plain && cat build/release-notes.md
@@ -113,10 +112,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git push origin "refs/tags/v$VERSION"
-          asset="build/distributions/idea-blood-$VERSION-signed.zip"
-          if gh release view "v$VERSION" >/dev/null; then
-            gh release upload "v$VERSION" "$asset"
-          else
-            gh release create "v$VERSION" --verify-tag --title "Bloodwing v$VERSION" \
-              --notes-file build/release-notes.md "$asset"
-          fi
+          .github/scripts/github-release.sh "$SIGNED_ZIP"

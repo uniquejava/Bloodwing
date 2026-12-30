@@ -28,7 +28,9 @@ Set the version once in [gradle.properties](gradle.properties). To release `0.4.
 - **GitHub** — Run `version=$(.github/scripts/release-version.sh tag) && git push origin "refs/tags/v$version"` from the repository root. The script creates a local tag from the committed version. CI rejects a mismatched tag before building the unsigned ZIP.
 - **JetBrains Marketplace** — Run **Actions → Release** on the same `main` commit. The default dry run checks and signs without publishing. A live run publishes to Marketplace and attaches the signed ZIP to the matching GitHub release, creating the tag and release if needed.
 
-After release, fetch the tag if needed and run `.github/scripts/release-version.sh next`. Choose `minor` for `0.5.0-beta` or `patch` for `0.4.1-beta` after `0.4.0`. There is no default. Commit the resulting change to `gradle.properties` to start the next development cycle.
+For both ZIPs, publish the unsigned GitHub build first. Running Marketplace alone creates a release with just the signed ZIP.
+
+Confirm the release succeeded, fetch tags and run `.github/scripts/release-version.sh next`. It checks the file against the latest local release tag on this branch. Choose `minor` for `0.5.0-beta` or `patch` for `0.4.1-beta` after `0.4.0`. There is no default. Commit the resulting change to `gradle.properties` to start the next development cycle.
 
 ## Commit messages
 
