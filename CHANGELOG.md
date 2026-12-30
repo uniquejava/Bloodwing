@@ -11,6 +11,7 @@ Write changes under **Unreleased** as you make them. Run `./gradlew patchChangel
 - Inspect Blood tests by namespace in the IDE test runner, double-click a failure to open its assertion and use **Rerun Failed Tests** to retry just the failures.
 - Type `.` to complete custom enum variants in field values, typed locals, returns and patterns. In `match`, completion skips variants already covered by simple unguarded arms.
 - Complete pattern-bound locals in conditions, match arms and after `let … else`, including inside `$name` and `${name}`. Known payload types also drive member completion, type hints and Parameter Info.
+- Find declarations and named tests in **Structure** or **Navigate → File Structure** without a language server. Reopened namespaces share one branch, with fields and methods under their types.
 
 ### Changed
 

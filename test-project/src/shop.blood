@@ -1,6 +1,11 @@
 /// A tiny shop: ordinary Blood code, to see how the plugin looks in practice.
 namespace shop
 
+// Open View > Tool Windows > Structure. Expand shop and shop.invoice, then both Line entries.
+// Jump to qty in each. Expect u64 here and str in the invoice. Only the invoice has amount.
+// In Navigate > File Structure, type total. Try the method under Line and the function under shop.
+// Search for "printed label" to jump to the invoice test. Both shop sections share one branch.
+
 const MAX_QTY: u64 = 1_000
 
 /// How a line has been paid for.

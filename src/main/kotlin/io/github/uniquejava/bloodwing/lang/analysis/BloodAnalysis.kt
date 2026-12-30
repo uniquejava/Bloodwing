@@ -5,6 +5,7 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.Key
 import com.intellij.psi.TokenType
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration.Kind
+import io.github.uniquejava.bloodwing.lang.analysis.OutlineItem.Kind as Item
 import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
 import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
@@ -39,6 +40,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
 
     val tests = mutableMapOf<Int, TestDeclaration>()
     val sections = mutableMapOf<Int, String>()
+    val outline = mutableListOf<OutlineItem>()
 
     init {
         val lexer = BloodLexer()
@@ -137,7 +139,16 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
     }
 
-    private data class Owner(val name: String, val kind: Kind)
+    private data class Owner(val name: String, val kind: Kind, val start: Int)
+
+    private fun pathLast(first: Int): Int {
+        var last = first
+        while (word(last + 1) == "." && last + 2 < words.size) last += 2
+        return last
+    }
+
+    private fun path(first: Int, last: Int) = if (first == last) word(first)
+        else words.subList(first, last + 1).joinToString("")
 
     private fun readDeclarations(source: CharSequence): List<BloodDeclaration> = buildList {
         var namespace = ""
@@ -160,6 +171,9 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     namespace = words.subList(i + 1, typeEnd(i + 1)).joinToString("") { it.removePrefix("r#") }
                         .ifEmpty { "<incomplete at $i>" }
                     sections[i] = namespace
+                    if (!namespace.startsWith('<')) {
+                        outline.add(OutlineItem(namespace, Item.NAMESPACE, namespace, starts[i], starts[i + 1]))
+                    }
                     bodies.clear()
                 }
                 "{" -> bodies.addLast(i)
@@ -174,8 +188,13 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     val title = lexer.stringValue(literalHoles = true) ?: continue
                     if (title.isEmpty() || '\u0000' in title) continue
                     tests[starts[testKeyword]] = TestDeclaration(namespace, title)
+                    outline.add(OutlineItem(namespace, Item.TEST, title, starts[testKeyword], starts[testKeyword + 1]))
                 }
-                "const" -> if (bodies.isEmpty() && word(i + 2) == ":") {
+                "const" -> if (bodies.isEmpty()) {
+                    val last = pathLast(i + 1)
+                    if (word(last + 1) != ":") continue
+                    outline.add(OutlineItem(namespace, Item.CONSTANT, path(i + 1, last), starts[i], starts[last]))
+                    if (last != i + 1) continue
                     add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, declaredType = typeAt(i + 3)))
                 }
                 "service", "layer", "bundle" -> if (i in declarationHeads && bodies.isEmpty()) {
@@ -185,8 +204,13 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     }
                     if (token != "bundle") {
                         val kind = if (token == "service") Kind.OPERATION else Kind.IMPLEMENTATION
+                        val owner = typeAt(i + 1)
+                        if (owner.isNotEmpty()) {
+                            val item = if (token == "service") Item.SERVICE else Item.LAYER
+                            outline.add(OutlineItem(namespace, item, owner, starts[i], starts[i + 1]))
+                        }
                         val open = ownerBody(i + 2) ?: continue
-                        owners[open] = Owner(typeAt(i + 1), kind)
+                        owners[open] = Owner(owner, kind, starts[i])
                     }
                 }
                 "struct", "enum", "type" -> if (bodies.isEmpty()) {
@@ -199,6 +223,21 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                         else -> Kind.TYPE
                     }
                     val body = word(i + 2) == "{"
+                    val item = when (kind) {
+                        Kind.STRUCT -> Item.STRUCT
+                        Kind.ENUM -> Item.ENUM
+                        else -> Item.TYPE
+                    }
+                    val last = pathLast(i + 1)
+                    outline.add(OutlineItem(namespace, item, path(i + 1, last), starts[i], starts[last]))
+                    if (kind == Kind.STRUCT) {
+                        val open = if (word(last + 1) == "<") typeArgumentsEnd(last + 1, allowBounds = true) else last + 1
+                        if (word(open) == "{") forEachTopLevel(open + 1) { field ->
+                            if (word(field + 1) == ":") {
+                                outline.add(OutlineItem(namespace, Item.FIELD, word(field), starts[field], parent = starts[i]))
+                            }
+                        }
+                    }
                     val fields = if (kind == Kind.STRUCT && body) bindings(i + 3) else emptyList()
                     val variants = if (kind == Kind.ENUM && body) variants(i + 3) else emptyList()
                     add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate,
@@ -206,8 +245,9 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                 }
                 "fn" -> {
                     val owner = owners[bodies.lastOrNull()]
-                    val function = readFunction(i, namespace, owner, isPrivate) ?: continue
-                    if (bodies.isEmpty() || owner != null) add(function)
+                    val visible = bodies.isEmpty() || owner != null
+                    val function = readFunction(i, namespace, owner, isPrivate, visible) ?: continue
+                    if (visible) add(function)
                 }
             }
         }
@@ -270,7 +310,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return null
     }
 
-    private fun readFunction(i: Int, namespace: String, owner: Owner?, isPrivate: Boolean): BloodDeclaration? {
+    private fun readFunction(i: Int, namespace: String, owner: Owner?, isPrivate: Boolean, visible: Boolean): BloodDeclaration? {
         var nameIndex = i + 1
         if (word(nameIndex) == "(") return null // Function pointer types have no parameter names.
         while (word(nameIndex + 1) == ".") nameIndex += 2
@@ -278,6 +318,11 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val generic = word(nameIndex + 1) == "<"
         val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
         if (word(open) != "(") return null
+        if (visible) {
+            val kind = if (method || owner != null) Item.METHOD else Item.FUNCTION
+            val label = path(i + 1, nameIndex)
+            outline.add(OutlineItem(namespace, kind, label, starts[i], starts[nameIndex], owner?.start))
+        }
         parameterLists.add(open)
         val args = bindings(open + 1, fullTypes = true)
         // Recognize declarations like fn std.Box.new<T>(...) without indexing them under std.

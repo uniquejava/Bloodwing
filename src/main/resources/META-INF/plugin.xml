@@ -21,6 +21,7 @@
             <li>Syntax highlighting for <code>.blood</code> files, including nested string interpolation</li>
             <li>Colors you can change in <i>Settings | Editor | Color Scheme | Blood</i></li>
             <li>Comment toggling, brace matching, auto-closing quotes, indentation and code folding</li>
+            <li>Structure View and File Structure navigation for declarations and named tests</li>
             <li>A <i>New | Blood File</i> action that fills in the package's namespace</li>
             <li>Run a Blood program from the gutter next to <code>main</code> or the Run toolbar</li>
             <li>Run a single test from the gutter next to <code>test</code> in a Blood package</li>
@@ -55,6 +56,7 @@
         <colorSettingsPage implementation="io.github.uniquejava.bloodwing.ide.highlighting.BloodColorSettingsPage"/>
 
         <lang.parserDefinition language="Blood" implementationClass="io.github.uniquejava.bloodwing.lang.syntax.BloodParserDefinition"/>
+        <lang.psiStructureViewFactory language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.structure.BloodStructureViewFactory"/>
         <runLineMarkerContributor language="Blood" implementationClass="io.github.uniquejava.bloodwing.ide.run.BloodRunLineMarker"/>
         <applicationConfigurable id="bloodwing" parentId="language" displayName="Blood"
                                  instance="io.github.uniquejava.bloodwing.ide.run.BloodConfigurable"/>

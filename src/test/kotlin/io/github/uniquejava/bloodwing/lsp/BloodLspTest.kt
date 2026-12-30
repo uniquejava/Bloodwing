@@ -6,6 +6,7 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
@@ -212,7 +213,7 @@ class BloodLspTest : HeavyPlatformTestCase() {
         file("demo/package.blood", "Package {\n    name: \"demo\"\n}\n")
         val source = file("demo/main.blood", "namespace demo\n\nfn answer() -> u8 {\n    42\n}\n")
         PsiTestUtil.addContentRoot(module, source.parent)
-        FileEditorManager.getInstance(project).openFile(source, true)
+        val editor = FileEditorManager.getInstance(project).openFile(source, true).first()
 
         val manager = LspServerManager.getInstance(project)
         try {
@@ -225,6 +226,16 @@ class BloodLspTest : HeavyPlatformTestCase() {
             }
             // Null until the server has checked the package.
             PlatformTestUtil.waitWithEventsDispatching("no hover", { hover()?.toString()?.contains("answer") == true }, 20)
+
+            // Even with the server answering requests, the editor must offer a single local outline.
+            val view = editor.structureViewBuilder!!.createStructureView(editor, project)
+            try {
+                val namespace = view.treeModel.root.children.single()
+                assertEquals("demo", namespace.presentation.presentableText)
+                assertEquals(listOf("answer"), namespace.children.map { it.presentation.presentableText })
+            } finally {
+                Disposer.dispose(view)
+            }
         } finally {
             manager.stopServers(BloodLspServerSupportProvider::class.java)
         }
