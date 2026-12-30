@@ -103,7 +103,7 @@ internal class BloodCompletions(
         initializerFields(allowFill = !hasPrefix)?.let { return it }
         val names = (scope.values() + scope.namespace.globals.values).map { it.suggestion() } +
             types.values.map { it.suggestion() }
-        val keywords = BloodWords.RESERVED + BloodWords.SCALARS + BloodMembers.instances.keys +
+        val keywords = BloodWords.RESERVED - "_" + BloodWords.SCALARS + BloodMembers.instances.keys +
             setOf("std", "pub", "in", "is", "needs", "fails", "provide", "try", "catch", "fail", "defer")
         val items = names + keywords.map { name ->
             val expand = addBraces && name in effectClauses

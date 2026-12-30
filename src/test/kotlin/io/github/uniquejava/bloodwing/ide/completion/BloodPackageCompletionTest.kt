@@ -241,6 +241,38 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertTrue(FileDocumentManager.getInstance().isDocumentUnsaved(document))
     }
 
+    fun testPatternLocalSiblingPayloadRefreshAndFallback() {
+        val data = shop("pub enum Status { Open, Paid { at: u64 } }")
+        val code = "fn f(s: Status) { match s { .Paid(at) => { let time = at\n <caret> }\n.Open => {} } }"
+        open(code)
+        fun verify(type: String) {
+            val source = code.replace("<caret>", "")
+            if (type.isNotEmpty()) checkHints(source.replace("let time", "let time«$type»"))
+            val item = myFixture.completeBasic().single { it.lookupString == "at" }
+            val display = LookupElementPresentation()
+            item.renderElement(display)
+            assertEquals(type, display.typeText.orEmpty())
+            myFixture.lookup.hideLookup(true)
+        }
+        verify("u64")
+        DumbModeTestUtils.runInDumbModeSynchronously(project) { verify("") }
+        verify("u64")
+        val editor = FileEditorManager.getInstance(project).openFile(data.virtualFile, false).first()
+        replace(data, data.text.replace("u64", "str"))
+        verify("str")
+        UndoManager.getInstance(project).undo(editor)
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
+        verify("u64")
+    }
+
+    fun testPatternLocalReceiver() {
+        shop(lines)
+        val code = "fn f(x: Option<Line>) { if x is .Some(line) { let count = line.qty\n line.<caret> } }"
+        open(code)
+        checkHints(code.replace("<caret>", "").replace("let count", "let count«u64»"))
+        assertEquals(setOf("sku", "qty", "status", "total"), names().toSet())
+    }
+
     fun testUnsavedFieldsAndUndoRefreshAnUnchangedCaller() {
         shop("pub fn describe(l: Line) -> str {}")
         val original = "namespace shop\npub struct Line { pub sku: str, pub qty: u64 }"
@@ -432,6 +464,8 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
             checkHints(code.replace("<caret>", ""))
             assertEquals(setOf("sku", "qty", "status", "total"), names().toSet())
             myFixture.checkResult("namespace shop\n$code")
+            open("fn g(x: Option<Line>) { if x is .Some(line) { line.<caret> } }", "pattern.blood")
+            assertEquals(setOf("sku", "qty", "status", "total"), names().toSet())
         } finally {
             settings.loadState(saved)
         }

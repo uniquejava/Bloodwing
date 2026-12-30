@@ -59,6 +59,12 @@ class BloodParameterInfoTest : BasePlatformTestCase() {
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
     }
 
+    fun testPatternLocalReceiver() {
+        shop("pub struct Line { qty: u64 }\npub fn Line.add(l: Line, n: u64) -> u64 {}",
+            "fn f(x: Option<Line>) { if x is .Some(line) { line.add(<caret>1) } }")
+        assertEquals("«n: u64»", info())
+    }
+
     fun testFullSignatureOfUnopenedAssociatedFunction() {
         shop("""
             pub struct Line { sku: str }

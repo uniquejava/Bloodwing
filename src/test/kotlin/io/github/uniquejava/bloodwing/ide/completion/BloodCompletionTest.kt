@@ -17,6 +17,111 @@ private const val otherPrices = "namespace shop.invoice\nservice Prices { fn pri
 class BloodCompletionTest : BasePlatformTestCase() {
     private val student = "struct Student { name: str, score: u64 = 0 }\n"
 
+    private fun assertLocal(code: String, name: String, type: String?) {
+        myFixture.configureByText("main.blood", code)
+        val items = myFixture.completeBasic().orEmpty().filter { it.lookupString == name }
+        if (type == null) assertEmpty(code, items)
+        else {
+            assertEquals(code, 1, items.size)
+            val display = LookupElementPresentation()
+            items.single().renderElement(display)
+            assertEquals(code, type, display.typeText.orEmpty())
+        }
+        myFixture.lookup?.hideLookup(true)
+    }
+
+    fun testPatternLocalConditions() {
+        val start = "fn f(scores: Map<str, u64>) { "
+        val test = "scores.get_cloned(\"小夏\") is .Some(score)"
+        for (body in listOf("if $test && <caret> > 0 {}", "if $test && score > 0 { if true { <caret> } }",
+            "while $test { <caret> }", "if !($test) || <caret> > 0 {}")) {
+            assertLocal("$start$body }", "score", "u64")
+        }
+        for (body in listOf("if <caret> is .Some(score) {}", "if scores is .Some(<caret>score) {}",
+            "if $test {} else { <caret> }", "while $test {}\n<caret>", "if $test {}\n<caret>",
+            "if $test || <caret> {}", "if $test || false { <caret> }", "if !($test) || true { <caret> }",
+            "if $test && score > 0 {} }\nfn g() { <caret>", "if $test {} }\nnamespace next\nfn g() { <caret>")) {
+            assertLocal("$start$body }", "score", null)
+        }
+        val outer = "fn f(x: Option<u64>, v: str) { if x is .Some(v) "
+        assertLocal("$outer{ <caret> } }", "v", "u64")
+        assertLocal("$outer{} else { <caret> } }", "v", "str")
+        assertLocal("$outer{}\n<caret> }", "v", "str")
+    }
+
+    fun testPatternLocalBasicCompletion() {
+        val start = "fn f(x: Option<u64>) { if x is .Some(mean) { "
+        for (expr in listOf("\"平均分 \$me<caret>.\\n\"", "\"平均分 \${me<caret>}.\\n\"", "me<caret>")) {
+            val code = "$start$expr } }"
+            complete(code, "mean", code.replace("me<caret>", "mean<caret>"))
+        }
+        for (expr in listOf("\"平均分 me<caret>\"", "// me<caret>\n")) {
+            assertEmpty(names("$start$expr } }"))
+        }
+    }
+
+    fun testPatternLocalMatchArms() {
+        val start = "fn f(r: Result<u64, str>) { match r { "
+        val arms = ".Ok(v) if v > 0 => v,\nOk(other) => { other }\nResult.Err(reason) => reason"
+        fun at(position: String) = start + arms.replace(position, "<caret>") + " } }"
+        assertLocal(at("v > 0"), "v", "u64")
+        assertLocal(at("v,"), "v", "u64")
+        assertLocal(at("other "), "other", "u64")
+        assertLocal(at("other "), "v", null)
+        assertLocal(at(" reason"), "reason", "str")
+        assertLocal(at(" reason"), "other", null)
+        assertLocal("$start$arms }\n<caret> }", "reason", null)
+        assertLocal("$start.Ok(first) => first\n.Err(<caret>err) => err } }", "first", null)
+        assertLocal("$start.Ok(v) => <caret>", "v", "u64")
+        assertLocal("$start.Ok(partial<caret>", "partial", null)
+    }
+
+    fun testPatternLocalLetElseAndDestructuring() {
+        val start = "fn f(x: Option<str>) { "
+        val statement = "let .Some(v) = x else { return }"
+        assertLocal("$start$statement\n<caret> }", "v", "str")
+        assertLocal("$start$statement; <caret> }", "v", "str")
+        assertLocal(start + statement.replace("= x", "= <caret>") + " }", "v", null)
+        assertLocal(start + statement.replace("return", "<caret>") + " }", "v", null)
+        assertLocal("$start if true { $statement }\n<caret> }", "v", null)
+        assertLocal("$start let Some(v) = x\nelse { <caret> } }", "v", null)
+        assertLocal("$start let Option.Some(v) = x\nelse { return }\n<caret> }", "v", "str")
+        assertLocal("$start let .Some(unfinished = x\n<caret> }", "unfinished", null)
+        val row = student + "fn f(s: Student) { let Student { name, score: points } = s\n<caret> }"
+        assertLocal(row, "name", "str")
+        assertLocal(row, "points", "u64")
+        assertLocal(row, "score", null)
+        assertLocal(student + "fn f(s: Student) { let Student { name, .. } = s\n<caret> }", "name", "str")
+    }
+
+    fun testPatternLocalPayloads() {
+        val header = "enum Event { A(u64), B(u64), C(str), Pair(u64, str), Note { tag: str, n: u64 } }\n"
+        fun arm(pattern: String) = header + "fn f(e: Event) { match e { $pattern => <caret> } }"
+        assertLocal(arm(".Pair(count, label)"), "label", "str")
+        assertLocal(arm(".Pair(42, _)"), "_", null)
+        assertLocal(arm(".Pair(42, _)"), "42", null)
+        assertLocal(arm(".Note { tag: label, .. }"), "label", "str")
+        assertLocal(arm(".Note { tag: label, .. }"), "tag", null)
+        assertLocal(arm(".Note { tag, n: 2 }"), "tag", "str")
+        assertLocal(arm(".A(v) | .B(v)"), "v", "u64")
+        assertLocal(arm(".A(v) | .C(v)"), "v", null)
+        assertLocal(arm(".A(v) | .B(other)"), "v", null)
+        assertLocal(arm(".A(v)"), "A", null)
+        assertLocal("fn f(x: Option<Option<u64>>) { if x is .Some(.Some(inner)) { <caret> } }", "inner", "u64")
+        assertLocal("fn f(x: Option<str>) { if x is Option.Some { value: s } { <caret> } }", "s", "str")
+        assertLocal("fn f() { if unknown() is .Some(item) { <caret> } }", "item", "")
+        assertEmpty(names("fn f() { if unknown() is .Some(item) { item.<caret> } }"))
+        assertLocal("fn f(x: Option<_>) { if x is .Some(item) { <caret> } }", "item", "")
+    }
+
+    fun testPatternLocalStopsBeforeUnfinishedSiblingArm() {
+        val start = "fn f(r: Result<u64, str>) { match r { .Ok(first) => first"
+        assertLocal("$start, .Err(<caret>", "first", null)
+        assertLocal("$start\n.Err(<caret>", "first", null)
+        assertLocal("$start\n.Err(error) => { <caret> } } }", "first", null)
+        assertLocal("$start,\n<caret> } }", "first", null)
+    }
+
     private fun assertTypeChoices(code: String) {
         val items = names(student + "enum Status { Open, Paid }\nfn label() -> str {}\n" + code)
         assertContainsElements(items, "str", "u64", "Vec", "Student", "Status")
@@ -1051,6 +1156,22 @@ class BloodCompletionTest : BasePlatformTestCase() {
 }
 
 class BloodAutoPopupTest : CompletionAutoPopupTestCase() {
+    fun testPatternLocalPopup() {
+        for (expression in listOf("\"平均分 \$<caret>.\\n\"", "\"平均分 \${<caret>}.\\n\"", "<caret>")) {
+            val code = "fn average(xs: Vec<Student>) -> Option<u64> {}\n" +
+                "fn f(classroom: Vec<Student>) { if average(classroom) is .Some(mean) { $expression } }"
+            myFixture.configureByText("main.blood", code)
+            type("me")
+            val mean = lookup.items.single { it.lookupString == "mean" }
+            val display = LookupElementPresentation()
+            mean.renderElement(display)
+            assertEquals("u64", display.typeText)
+            lookup.currentItem = mean
+            type("\n")
+            myFixture.checkResult(code.replace("<caret>", "mean<caret>"))
+        }
+    }
+
     fun testTypingBindingNamesDoesNotOpenCompletion() {
         for (position in listOf(
             "fn f() { let <caret>",

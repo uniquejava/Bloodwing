@@ -124,6 +124,21 @@ test "completion example" {
     assert first_qty([Line { sku: "tea", qty: 2 }]) == .Some(2)
 }
 
+// In the string below, delete count after $ and type co. Choose count (u64).
+// Try Basic Completion too. The period and \n should stay after the caret.
+// Try count in the && condition and in `${count}`. After the block it should disappear.
+priv fn quantity_label(lines: Vec<Line>) -> str {
+    if first_qty(lines) is .Some(count) && count > 0 {
+        return "Quantity: $count.\n"
+    }
+    "empty"
+}
+
+test "show a quantity only when the first line has one" {
+    assert quantity_label([Line { sku: "tea", qty: 2 }]) == "Quantity: 2.\n"
+    assert quantity_label([]) == "empty"
+}
+
 // Replace .Some with a dot after is. Choose Some to put the caret before n.
 // After return and on the last line, the dot offers Ok and Err instead.
 priv fn require_qty(qty: Option<u64>) -> Result<u64, str> {

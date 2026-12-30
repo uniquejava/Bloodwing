@@ -10,7 +10,7 @@ import io.github.uniquejava.bloodwing.lang.std.BloodMembers
 import io.github.uniquejava.bloodwing.lang.std.BloodStd
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 
-private val unresolved = Regex("""\b[TKVE_]\b""")
+internal val unresolved = Regex("""\b[TKVE_]\b""")
 private val numericLiteral = Regex("""(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)([uif](?:8|16|32|64))?""")
 
 /** A position-dependent query. Locals, including pending initializers, belong to this walk only. */
@@ -37,15 +37,16 @@ internal class BloodScope(
 
     fun scanBindings(emit: ((Int, String) -> Unit)? = null) {
         // Delay shadowing until the statement ends at the same nesting depth as the binding.
-        val pending = mutableMapOf<Int, BloodSymbol>()
+        val pending = mutableMapOf<Int, Collection<BloodSymbol>>()
+        val patterns = PatternScopes(file)
         var depth = 0
         // Only the inlay pass needs bindings from earlier namespace sections.
         val from = if (emit == null) file.sections.keys.lastOrNull { it < caretWord } ?: 0 else 0
         for (i in from..caretWord) {
             ProgressManager.checkCanceled()
             val newline = if (i == caretWord) startsLine else i in file.lineSeparators
-            if (word(i) == ";" || (newline && word(i) != ".")) {
-                pending.remove(depth)?.let { scopes.last()[it.name] = it }
+            if (word(i) == ";" || (newline && word(i) != "." && word(i) != "else")) {
+                pending.remove(depth)?.forEach { scopes.last()[it.name] = it }
             }
             if (i == caretWord) break
             file.sections[i]?.let {
@@ -56,6 +57,8 @@ internal class BloodScope(
                 pending.clear()
                 depth = 0
             }
+            patterns.advance(i, scopes)
+            if (i in file.patternTests) patterns.condition(i, patternSubjectType(i).orEmpty(), namespace)
             val change = file.nestingChange(i)
             if (change < 0) pending.remove(depth)
             depth = (depth + change).coerceAtLeast(0)
@@ -68,6 +71,8 @@ internal class BloodScope(
                 }
                 "{" -> {
                     val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
+                    patterns.enterBody(i, scope)
+                    matchSubjectType(i)?.let { patterns.match(i, it, namespace) }
                     // for element in [mut] collection {
                     val loop = i - if (word(i - 2) == "mut") 5 else 4
                     if (word(loop) == "for" && word(loop + 2) == "in") {
@@ -81,13 +86,17 @@ internal class BloodScope(
                 "}" -> if (scopes.size > 1) scopes.removeLast()
                 "let", "const" -> if (i + 1 < caretWord) {
                     if (word(i) == "const" && scopes.size == 1 && word(i + 2) == ":") continue
+                    if (word(i) == "let" && word(i + 2) !in listOf(":", "=")) {
+                        pending[depth] = patterns.destructure(i + 1, namespace) { inferredType(it) }
+                        continue
+                    }
                     val name = word(i + 1)
                     val type = when (word(i + 2)) {
                         ":" -> file.typeAt(i + 3)
                         "=" -> inferredType(i + 3)
                         else -> ""
                     }
-                    pending[depth] = BloodSymbol(name, type)
+                    pending[depth] = listOf(BloodSymbol(name, type))
                     if (emit != null && word(i + 2) == "=" && type.isNotEmpty() && !unresolved.containsMatchIn(type)) {
                         file.bindingEnds[i + 1]?.let { emit(it, type) }
                     }
@@ -322,7 +331,7 @@ internal class BloodScope(
             if (word(i) == "?") i++
             if (word(i) != ".") {
                 if (end != null) return if (i == end) type else ""
-                return if (i in file.lineSeparators || word(i) in listOf(";", "}", "", "end-hole")) type else ""
+                return if (i in file.lineSeparators || word(i) in listOf(";", "}", "", "end-hole", "else")) type else ""
             }
             val called = word(i + 2) == "("
             type = memberType(instanceMembers(type), i + 1) ?: return ""
