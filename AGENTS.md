@@ -17,9 +17,19 @@ Choose the skill that fits the request. Read its `SKILL.md` before acting. If it
 
 For follow-ups, update the existing ticket. Questions and minor polish do not need a new ticket. If the user only asks for a ticket, stop after verifying it on GitHub.
 
+### Next ticket
+
+When the user says “继续下一张票” or asks for the next ticket, implement **one** ticket without asking them to pick it.
+
+1. If the user names a ticket, use it. Otherwise read the [Development queue](docs/roadmap.md#development-queue) from top to bottom.
+2. Select the first open `ready-for-agent` ticket with no open blockers. Check GitHub's `blockedBy` and any dependencies in the issue body using the [tracker instructions](docs/agents/issue-tracker.md#read-and-update). If none qualifies, report whether the queue is complete or what prevents progress.
+3. Follow `/implement` through verification and review, then post the outcome and close the completed issue on GitHub. Stop after that ticket.
+
 ### Issue tracker
 
 Use GitHub Issues in `uniquejava/Bloodwing` for specs and tickets. See [Issue tracker](docs/agents/issue-tracker.md).
+
+Keep one active milestone for the next release. Use the roadmap for priority and GitHub for status and dependencies. Keep both roadmap languages in sync when changing the order.
 
 ### Triage labels
 
