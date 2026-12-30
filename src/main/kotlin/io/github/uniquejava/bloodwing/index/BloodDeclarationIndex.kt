@@ -20,6 +20,7 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration.Kind
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 import io.github.uniquejava.bloodwing.lang.analysis.entryName
 import io.github.uniquejava.bloodwing.lang.analysis.mainDeclarations
 import io.github.uniquejava.bloodwing.project.BloodSources
@@ -34,7 +35,7 @@ private const val ENTRIES = "<main>"
 /** The index owns file identity. A move or manifest edit must never require re-lexing siblings. */
 internal class BloodDeclarationIndex : FileBasedIndexExtension<String, List<BloodDeclaration>>() {
     override fun getName() = NAME
-    override fun getVersion() = 9
+    override fun getVersion() = 10
     override fun dependsOnFileContent() = true
     override fun getInputFilter() = DefaultFileTypeSpecificInputFilter(BloodFileType.INSTANCE)
     override fun getKeyDescriptor() = EnumeratorStringDescriptor.INSTANCE
@@ -62,14 +63,30 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
             IOUtil.writeUTF(out, d.owner.orEmpty())
             IOUtil.writeUTF(out, d.declaredType)
             IOUtil.writeUTF(out, d.effects)
-            DataInputOutputUtil.writeSeq(out, if (d.kind == Kind.STRUCT) d.fields else d.parameters) {
-                IOUtil.writeUTF(out, it.name)
-                IOUtil.writeUTF(out, it.declaredType)
-                out.writeBoolean(it.hasDefault)
-                out.writeBoolean(it.isPrivate)
-                IOUtil.writeUTF(out, it.mode)
+            when (d.kind) {
+                Kind.ENUM -> DataInputOutputUtil.writeSeq(out, d.variants) {
+                    IOUtil.writeUTF(out, it.name)
+                    writeSymbols(out, it.fields)
+                }
+                Kind.STRUCT -> writeSymbols(out, d.fields)
+                else -> writeSymbols(out, d.parameters)
             }
         }
+    }
+
+    private fun writeSymbols(out: DataOutput, symbols: List<BloodSymbol>) {
+        DataInputOutputUtil.writeSeq(out, symbols) {
+            IOUtil.writeUTF(out, it.name)
+            IOUtil.writeUTF(out, it.declaredType)
+            out.writeBoolean(it.hasDefault)
+            out.writeBoolean(it.isPrivate)
+            IOUtil.writeUTF(out, it.mode)
+        }
+    }
+
+    private fun readSymbols(input: DataInput): List<BloodSymbol> = DataInputOutputUtil.readSeq(input) {
+        BloodSymbol(IOUtil.readUTF(input), IOUtil.readUTF(input),
+            hasDefault = input.readBoolean(), isPrivate = input.readBoolean(), mode = IOUtil.readUTF(input))
     }
 
     override fun read(input: DataInput): List<BloodDeclaration> = DataInputOutputUtil.readSeq(input) {
@@ -82,13 +99,15 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
         val owner = IOUtil.readUTF(input).ifEmpty { null }
         val type = IOUtil.readUTF(input)
         val effects = IOUtil.readUTF(input)
-        val symbols = DataInputOutputUtil.readSeq(input) {
-            BloodSymbol(IOUtil.readUTF(input), IOUtil.readUTF(input),
-                hasDefault = input.readBoolean(), isPrivate = input.readBoolean(), mode = IOUtil.readUTF(input))
+        val declaration = BloodDeclaration("", offset, namespace, kind, name, isPrivate, owner, type,
+            fallible = fallible, effects = effects)
+        when (kind) {
+            Kind.ENUM -> declaration.copy(variants = DataInputOutputUtil.readSeq(input) {
+                BloodVariant(IOUtil.readUTF(input), readSymbols(input))
+            })
+            Kind.STRUCT -> declaration.copy(fields = readSymbols(input))
+            else -> declaration.copy(parameters = readSymbols(input))
         }
-        BloodDeclaration("", offset, namespace, kind, name, isPrivate, owner, type, fallible = fallible, effects = effects,
-            parameters = if (kind == Kind.STRUCT) emptyList() else symbols,
-            fields = if (kind == Kind.STRUCT) symbols else emptyList())
     }
 }
 

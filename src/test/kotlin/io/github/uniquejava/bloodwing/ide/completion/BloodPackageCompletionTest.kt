@@ -70,9 +70,9 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertEmpty(names())
     }
 
-    private fun shop(declarations: String) {
+    private fun shop(declarations: String): PsiFile {
         myFixture.addFileToProject("package.blood", "Package { name: \"shop\" }")
-        myFixture.addFileToProject("data.blood", "namespace shop\n$declarations")
+        return myFixture.addFileToProject("data.blood", "namespace shop\n$declarations")
     }
 
     fun testPrivateNamesDependOnHowTheyAreUsed() {
@@ -111,6 +111,47 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         if (type != null) assertEquals(type, display.typeText)
         myFixture.lookup.currentItem = item
         myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
+    }
+
+    fun testCustomEnumPayloadFromUnopenedSourceAndUnsavedEdit() {
+        val model = shop("enum Status { Open, Paid { at: u64, by: str } }\nnamespace shop.invoice\nenum Status { Other }")
+        myFixture.addFileToProject("child/package.blood", """Package { name: "child" }""")
+        myFixture.addFileToProject("child/wrong.blood", "namespace shop\nenum Status { Wrong }")
+        open("fn f() -> Status { return .<caret> { at: 7, by: \"cash\" } }")
+        assertEquals(setOf("Open", "Paid"), names().toSet())
+        choose("Paid", " { at: u64, by: str }", "Status")
+        myFixture.checkResult("namespace shop\nfn f() -> Status { return .Paid { <caret>at: 7, by: \"cash\" } }")
+        replace(model, "namespace shop\nenum Status { Open, Closed }")
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf(".Paid") + 1)
+        assertEquals(setOf("Open", "Closed"), names().toSet())
+    }
+
+    fun testCustomEnumPositionalPayloadUsesParentheses() {
+        shop("enum Event { @tag(id: 2) Pair(Map<str, u64>, str), Skip, Note { tag: str, n: u64 } }")
+        open("fn f() -> Event { .<caret> }")
+        assertEquals(setOf("Skip", "Pair", "Note"), names().toSet())
+        choose("Pair", "(Map<str, u64>, str)", "Event")
+        myFixture.checkResult("namespace shop\nfn f() -> Event { .Pair(<caret>) }")
+        open("fn g() -> Event { .<caret> }", "src/note.blood")
+        choose("Note", " { tag: str, n: u64 }", "Event")
+        myFixture.checkResult("namespace shop\nfn g() -> Event { .Note { <caret> } }")
+    }
+
+    fun testCustomEnumDuringIndexingAndConflictingEdits() {
+        val sibling = shop("enum Status { Open, Paid { at: u64 } }")
+        open("enum Local { A, B }\nfn f(s: Status) { let n: Local = .A\n match s { .<caret> } }")
+        assertEquals(setOf("Open", "Paid"), names().toSet())
+        val editor = myFixture.editor
+        val arm = editor.caretModel.offset
+        DumbModeTestUtils.runInDumbModeSynchronously(project) {
+            assertEmpty(names())
+            editor.caretModel.moveToOffset(editor.document.text.indexOf(".A") + 1)
+            assertEquals(setOf("A", "B"), names().toSet())
+            editor.caretModel.moveToOffset(arm)
+        }
+        assertEquals(setOf("Open", "Paid"), names().toSet())
+        replace(sibling, "namespace shop\nenum Status { A, B }\nenum Status { C, D }")
+        assertEmpty(names())
     }
 
     fun testExplicitSignaturesAndCallInsertion() {
@@ -391,6 +432,8 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
             return names()
         }
         assertEquals(setOf("sku", "qty", "status", "total"), after("assert cart[0].").toSet())
+        assertEquals(setOf("Open", "Paid"), after("status: .").toSet())
+        assertEquals(listOf("Paid"), after(".Open => \"open\"\n        ."))
         assertEquals(listOf("cents"), after("let price = Prices."))
         assertContainsElements(after("assert label."), "trim", "len")
         val expected = text.substringAfter("namespace shop\n")
@@ -677,6 +720,49 @@ class BloodPackageAutoPopupTest : CompletionAutoPopupTestCase() {
         assertNull(lookup)
         type("\t")
         myFixture.checkResult(code.replace("<caret>", "{sku: \"tea\", units: 2<caret>}"))
+    }
+
+    fun testCustomEnumPopupUsesTheInnermostInitializerField() {
+        myFixture.addFileToProject("src/shop.blood", """
+            namespace shop
+            pub enum Status { Open, Paid { at: u64 } }
+            pub struct Line { sku: str, status: Status }
+            pub struct Order { status: Option<Line>, line: Line }
+        """.trimIndent())
+        val code = """namespace shop
+            |fn f() { Order { line: Line { sku: "tea", status: <caret>(7) } } }""".trimMargin()
+        val caller = myFixture.addFileToProject("src/shop_tests.blood", code)
+        myFixture.configureFromExistingVirtualFile(caller.virtualFile)
+        type(".")
+        val tails = lookup.items.associate { item ->
+            val display = LookupElementPresentation()
+            item.renderElement(display)
+            item.lookupString to display.tailText
+        }
+        assertEquals(mapOf("Open" to null, "Paid" to "(at: u64)"), tails)
+        type("Pa\t")
+        myFixture.checkResult(code.replace("<caret>(", ".Paid(<caret>"))
+    }
+
+    fun testCustomEnumMatchPopupKeepsTheEditedAndGuardedCase() {
+        myFixture.addFileToProject("src/shop.blood",
+            "namespace shop\nenum Status { Open, Paid { at: u64 } }\nstruct Line { status: Status }")
+        val code = """
+            namespace shop
+            fn f(l: Line) -> u64 {
+                match l.status {
+                    .Paid(at) if at > 5 => 2
+                    .Open => 0
+                    <caret>Paid(_) => 1
+                }
+            }
+        """.trimIndent()
+        val caller = myFixture.addFileToProject("src/shop_tests.blood", code)
+        myFixture.configureFromExistingVirtualFile(caller.virtualFile)
+        type(".")
+        assertEquals(listOf("Paid"), lookup.items.map { it.lookupString })
+        type("\n")
+        myFixture.checkResult(code.replace("<caret>Paid(", ".Paid(<caret>"))
     }
 
     fun testTypeAndIndexedLinePopup() {

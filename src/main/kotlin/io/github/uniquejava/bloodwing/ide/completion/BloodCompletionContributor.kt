@@ -113,6 +113,10 @@ class BloodCompletionContributor : CompletionContributor(), DumbAware {
                 element = element.withInsertHandler { context, _ ->
                     context.insertAfterName(": ")
                 }
+            } else if (item.snippet == Snippet.RecordVariant) {
+                element = element.withTailText(" { ${item.args} }", true).withInsertHandler { context, _ ->
+                    context.insertAfterName(" { ", " }")
+                }
             } else if (item.args != null || replaceName) {
                 if (item.args != null) element = element.withTailText("(${item.args})", true)
                 element = element.withInsertHandler { context, _ ->

@@ -198,8 +198,11 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                         "enum" -> Kind.ENUM
                         else -> Kind.TYPE
                     }
-                    val fields = if (kind == Kind.STRUCT && word(i + 2) == "{") bindings(i + 3) else emptyList()
-                    add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, fields = fields))
+                    val body = word(i + 2) == "{"
+                    val fields = if (kind == Kind.STRUCT && body) bindings(i + 3) else emptyList()
+                    val variants = if (kind == Kind.ENUM && body) variants(i + 3) else emptyList()
+                    add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate,
+                        fields = fields, variants = variants))
                 }
                 "fn" -> {
                     val owner = owners[bodies.lastOrNull()]
@@ -207,6 +210,31 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     if (bodies.isEmpty() || owner != null) add(function)
                 }
             }
+        }
+    }
+
+    private fun variants(from: Int): List<BloodVariant> = buildList {
+        forEachTopLevel(from) { i ->
+            val name = word(i)
+            if (!name.first().isLetter() && !name.startsWith('_')) return@forEachTopLevel
+            if (name in BloodWords.RESERVED || name == "pub") return@forEachTopLevel
+            val fields = when (word(i + 1)) {
+                "{" -> bindings(i + 2)
+                "(" -> positionalFields(i + 2)
+                else -> emptyList()
+            }
+            add(BloodVariant(name, fields))
+        }
+    }
+
+    private fun positionalFields(from: Int): List<BloodSymbol> = buildList {
+        var i = from
+        while (i < words.size && word(i) != ")") {
+            val end = declaredTypeEnd(i)
+            if (end == i) break
+            add(BloodSymbol("", typeText(i, end)))
+            if (word(end) != ",") break
+            i = end + 1
         }
     }
 
@@ -428,10 +456,12 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return controlHead(open) == null
     }
 
-    fun controlHead(open: Int): String? {
+    fun controlHead(open: Int) = controlHeadIndex(open)?.let(::word)
+
+    fun controlHeadIndex(open: Int): Int? {
         var i = open - 1
         while (i >= 0) {
-            if (word(i) in BloodWords.CONDITION_HEADS || word(i) == "catch") return word(i)
+            if (word(i) in BloodWords.CONDITION_HEADS || word(i) == "catch") return i
             if (word(i) in listOf("{", "}", ";", "=", "=>", "(")) break
             if (word(i) == ")" || word(i) == "]") i = enclosingDelimiter(i)
             if (i in lineSeparators) break

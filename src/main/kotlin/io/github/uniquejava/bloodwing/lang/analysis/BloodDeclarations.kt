@@ -16,6 +16,11 @@ internal data class BloodSymbol(
     val type get() = declaredType.removePrefix("view ")
 }
 
+internal data class BloodVariant(val name: String, val fields: List<BloodSymbol>) {
+    // Positional fields have no name. A single named field also accepts positional syntax.
+    val requiresBraces get() = fields.size > 1 && fields.first().name.isNotEmpty()
+}
+
 /** File facts retain source identity even when a namespace is reopened later. */
 internal data class BloodDeclaration(
     val source: String,
@@ -28,6 +33,7 @@ internal data class BloodDeclaration(
     val declaredType: String = "",
     val parameters: List<BloodSymbol> = emptyList(),
     val fields: List<BloodSymbol> = emptyList(),
+    val variants: List<BloodVariant> = emptyList(),
     val fallible: Boolean = false,
     val effects: String = "",
 ) {

@@ -4,6 +4,8 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
 import io.github.uniquejava.bloodwing.lang.analysis.effectClauses
+import io.github.uniquejava.bloodwing.lang.analysis.remainingVariants
+import io.github.uniquejava.bloodwing.lang.analysis.startsArm
 import io.github.uniquejava.bloodwing.lang.resolve.BloodScope
 import io.github.uniquejava.bloodwing.lang.std.BloodMembers
 import io.github.uniquejava.bloodwing.lang.std.BloodStd
@@ -12,6 +14,7 @@ import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 internal sealed interface Snippet {
     data object Attribute : Snippet
     data object Variant : Snippet
+    data object RecordVariant : Snippet
     data object EffectKeyword : Snippet
     data object EffectValue : Snippet
     data object Main : Snippet
@@ -163,19 +166,29 @@ internal class BloodCompletions(
     }
 
     private fun dotChoices(open: Int, clause: String?): List<Suggestion> {
-        fun variants(type: String) = scope.namespace.variants(type).map {
-            Suggestion(it.name, it.type, it.args?.joinToString(), snippet = Snippet.Variant)
+        fun variants(type: String, match: Boolean = false): List<Suggestion> {
+            val all = scope.namespace.variants(type)
+            val choices = if (match) file.remainingVariants(open, caret - 1, all, scope.namespace.constants.keys) else all
+            return choices.map { variant ->
+                val args = variant.fields.joinToString {
+                    if (it.name.isEmpty()) it.declaredType else "${it.name}: ${it.declaredType}"
+                }.ifEmpty { null }
+                val snippet = if (variant.requiresBraces) Snippet.RecordVariant else Snippet.Variant
+                Suggestion(variant.name, type, args, snippet = snippet)
+            }
         }
         val before = caret - 2
         val expected = when {
             word(before) == "return" -> file.returnType(open)
             word(before) == "=" -> scope.initializerType
+            word(before) == ":" -> initializerDeclaration(open)?.singleOrNull { it.name == word(before - 1) }?.type
             before in file.patternTests -> scope.patternSubjectType(before)
             else -> {
                 // On a new line, .Some starts a value but .get_cloned continues the previous expression.
                 val members = scope.members(before, clause).map { it.suggestion() }
-                val type = tailType(open) ?: return members
-                val choices = variants(type)
+                val subject = if (file.startsArm(open, caret - 1)) scope.matchSubjectType(open) else null
+                val type = subject ?: tailType(open) ?: return members
+                val choices = variants(type, match = subject != null)
                 if (choices.isEmpty()) return members
                 if (next > caret && word(caret).first().isUpperCase()) return choices
                 return choices + members.filterNot { it.name.firstOrNull()?.isUpperCase() == true }
@@ -188,7 +201,7 @@ internal class BloodCompletions(
         val function = file.functionBodies[open] ?: return null
         val dot = caret - 1
         if (dot != open + 1 && dot !in file.lineSeparators && word(dot - 1) != ";") return null
-        val end = if (word(next) == "(") file.forEachTopLevel(next + 1) {} + 1 else next
+        val end = if (word(next) in listOf("(", "{")) file.forEachTopLevel(next + 1) {} + 1 else next
         return function.type.takeIf { word(end) == "}" || word(end) == "" }
     }
 
@@ -323,10 +336,7 @@ internal class BloodCompletions(
         return false
     }
 
-    /** Null means ordinary completion. An empty list means all fields are already present. */
-    private fun initializerFields(allowFill: Boolean): List<Suggestion>? {
-        if (word(caret - 1) != "{" && word(caret - 1) != "," && !startsLine) return null
-        val open = file.enclosingDelimiter(caret)
+    private fun initializerDeclaration(open: Int): List<BloodSymbol>? {
         if (word(open) != "{" || open in file.functionBodies) return null
         val declared = scope.namespace.fields[word(open - 1)] ?: return null
         // A bare type name can also end a condition, a signature or a declaration.
@@ -339,6 +349,14 @@ internal class BloodCompletions(
                 if (word(parent) == "{" && file.controlHead(parent) in listOf("match", "catch")) return null
             }
         }
+        return declared
+    }
+
+    /** Null means ordinary completion. An empty list means all fields are already present. */
+    private fun initializerFields(allowFill: Boolean): List<Suggestion>? {
+        if (word(caret - 1) != "{" && word(caret - 1) != "," && !startsLine) return null
+        val open = file.enclosingDelimiter(caret)
+        val declared = initializerDeclaration(open) ?: return null
         val used = mutableSetOf<String>()
         var update = false
         var typeEnd = -1

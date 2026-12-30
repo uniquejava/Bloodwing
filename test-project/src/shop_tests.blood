@@ -18,8 +18,19 @@ test "too many is refused" {
 }
 
 test "describes a paid line" {
+    // Close shop.blood. Clear .Paid(7) and type a dot. Open takes no arguments.
+    // Choose Paid(at: u64) and type 7, or retype just .Paid to keep the existing (7).
     let l = Line { sku: "tea", status: .Paid(7) }
     assert describe(l) == "1 x tea (paid at 7)"
+    // Try the dot after = and after is. Both offer Open and Paid.
+    let s: Status = .Open
+    assert s is .Open
+    // Retype the last .Paid. The guarded arm leaves Paid available, and Open is covered.
+    assert (match l.status {
+        .Paid(at) if at > 5 => "late"
+        .Open => "open"
+        .Paid(_) => "on time"
+    }) == "late"
 }
 
 test "fill required fields" {

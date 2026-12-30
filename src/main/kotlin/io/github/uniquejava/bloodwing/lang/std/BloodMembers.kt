@@ -1,6 +1,7 @@
 package io.github.uniquejava.bloodwing.lang.std
 
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 
 internal fun call(name: String, type: String = "", vararg args: String, effects: String = "") =
     BloodSymbol(name, type, args.toList(), effects = effects)
@@ -54,14 +55,14 @@ internal object BloodMembers {
         return methods.map { it.copy(declaredType = specialize(it.declaredType), args = it.args?.map(::specialize)) }
     }
 
-    fun variants(type: String): List<BloodSymbol> {
+    fun variants(type: String): List<BloodVariant> {
         val args = variantArguments(type) ?: return emptyList()
         if (args.any { it.isBlank() }) return emptyList()
-        val value = "value: ${args.first()}"
+        val value = listOf(BloodSymbol("value", args.first()))
         return if (args.size == 1) {
-            listOf(call("Some", type, value), BloodSymbol("None", type))
+            listOf(BloodVariant("Some", value), BloodVariant("None", emptyList()))
         } else {
-            listOf(call("Ok", type, value), call("Err", type, "error: ${args[1]}"))
+            listOf(BloodVariant("Ok", value), BloodVariant("Err", listOf(BloodSymbol("error", args[1]))))
         }
     }
 

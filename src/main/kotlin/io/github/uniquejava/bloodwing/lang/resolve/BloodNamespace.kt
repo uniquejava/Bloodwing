@@ -3,6 +3,7 @@ package io.github.uniquejava.bloodwing.lang.resolve
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration.Kind
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 import io.github.uniquejava.bloodwing.lang.std.BloodMembers
 
 /** Resolve only unique declarations in one namespace, independently of source order. */
@@ -29,7 +30,10 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
 
     fun constructors(owner: String) = if (owner in top) emptyList() else BloodMembers.constructors[owner].orEmpty()
 
-    fun variants(type: String) = if (type.substringBefore('<') in top) emptyList() else BloodMembers.variants(type)
+    fun variants(type: String): List<BloodVariant> {
+        if (type.substringBefore('<') !in top) return BloodMembers.variants(type)
+        return types[type]?.variants.orEmpty()
+    }
 
     fun staticMembers(owner: String): List<BloodSymbol> {
         if (ambiguous(owner)) return emptyList()

@@ -132,6 +132,18 @@ internal class BloodScope(
         return inferredType(start, end)
     }
 
+    fun matchSubjectType(open: Int): String? {
+        val head = file.controlHeadIndex(open) ?: return null
+        if (word(head) != "match") return null
+        var start = head + 1
+        var end = open
+        while (word(start) == "(" && word(end - 1) == ")" && file.enclosingDelimiter(end - 1) == start) {
+            start++
+            end--
+        }
+        return inferredType(start, end)
+    }
+
     fun callable(open: Int): BloodSymbol? {
         // Both Vec<Line>.with_capacity() and Vec.with_capacity<Line>() are valid.
         val methodTypes = file.typeArgumentsBefore(open)

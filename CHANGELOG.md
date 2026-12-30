@@ -9,6 +9,7 @@ Write changes under **Unreleased** as you make them. The release workflow turns 
 - Run a single named Blood test from the green triangle beside `test` in a package source. Use the Run window to see the result, stop the test or rerun it.
 - Right-click a Blood package source and choose **Run Related Tests** for that file or **Run All Package Tests** for its package, even in a multi-package workspace.
 - Inspect Blood tests by namespace in the IDE test runner, double-click a failure to open its assertion and use **Rerun Failed Tests** to retry just the failures.
+- Type `.` to complete custom enum variants in field values, typed locals, returns and patterns. In `match`, completion skips variants already covered by simple unguarded arms.
 
 ## [0.3.1] - 2026-12-29
 

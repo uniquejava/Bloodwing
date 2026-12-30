@@ -410,6 +410,60 @@ class BloodCompletionTest : BasePlatformTestCase() {
         }
     }
 
+    private val status = "enum Status { Open\n Paid { at: u64 } }\n"
+
+    fun testCustomEnumInTypedExpressionsAndPatterns() {
+        val variants = setOf("Open", "Paid")
+        val local = status + "fn f() { let s: Status = .<caret> }"
+        assertEquals(variants, names(local))
+        complete(local, "Open", local.replace("<caret>", "Open<caret>"))
+        val tail = status + "fn f() -> Status { if ready { return .Open }\n .<caret> }"
+        assertEquals(variants, names(tail))
+        complete(tail, "Paid", tail.replace("<caret>", "Paid(<caret>)"))
+        assertEquals(variants, names(status + "fn f() -> Status { return .<caret> }"))
+        val pattern = status + "fn f(s: Status) -> bool { s is .Pa<caret>id(7) }"
+        complete(pattern, "Paid", pattern.replace("Pa<caret>id(", "Paid(<caret>"))
+    }
+
+    fun testCustomEnumMatchFiltersOnlyUnrestrictedPayloads() {
+        val header = "enum Status { Open, Paid { at: u64 }, Closed }\nfn f(s: Status) { match s { "
+        fun choices(arms: String) = names(header + arms + " } }")
+        val all = setOf("Open", "Paid", "Closed")
+        val remaining = all - "Paid"
+        assertEquals(remaining, choices(".Paid(_) => 1, .<caret>"))
+        assertEquals(remaining, choices(".<caret>Open => 0\n .Paid(at) => at"))
+        assertEquals(all, choices(".Paid(7) => 1, .Paid(at) if at > 5 => 2, .<caret>"))
+        assertEquals(all, choices(".Paid(true) => 1, .Paid(MAX) => 2, .Paid(.Some(_)) => 3, .<caret>"))
+        assertEquals(all, choices("// .Open => 0\n .Paid(3) => match s { .Closed => 0, .Paid(_) => 1 }\n .<caret>"))
+        assertEquals(all, choices(".Open if ready => 0, .<caret>Paid(at) => at"))
+    }
+
+    fun testCustomEnumRequiresAnUnambiguousType() {
+        val code = status + "struct Line { status: Status }\nfn f(l: Line, status: Status) { "
+        for (subject in listOf("missing", "missing.status", "l.missing", "unknown(status)", "l.status == status")) {
+            assertEmpty(names(code + "match $subject { .<caret> } }"))
+        }
+        assertEmpty(names(code + "other.Line { status: .<caret> } }"))
+        assertEmpty(names(code + "Unknown { status: .<caret> } }"))
+        assertEmpty(names(code + "let s: other.Status = .<caret> }"))
+        assertEquals(setOf("status"), names(code + "match l.status { .Open => l.<caret> } }"))
+        assertEquals(setOf("Open", "Paid"), names(code + "match (l.status) { .<caret> } }"))
+    }
+
+    fun testCustomEnumArmDoesNotBorrowMembersFromThePreviousBody() {
+        val header = status + "fn f(s: Status, label: str) -> str { match s { .Open => label\n "
+        assertEquals(setOf("Paid"), names(header + ".<caret>Paid(at) => \"paid\" } }"))
+        assertContainsElements(names(header + ".<caret>trim()\n .Paid(_) => \"paid\" } }"), "trim")
+    }
+
+    fun testCustomEnumShadowingLeavesExplicitStandardPathsAvailable() {
+        val custom = "enum Option { Empty, Full(u64) }\nenum Result { Won, Lost }\n"
+        assertEquals(setOf("Empty", "Full"), names(custom + "fn f() -> Option { .<caret> }"))
+        assertEmpty(names(custom + "fn f() -> Option<u64> { .<caret> }"))
+        assertEquals(setOf("Some", "None"), names(custom + "fn f() -> std.Option<u64> { .<caret> }"))
+        assertEquals(setOf("Ok", "Err"), names(custom + "fn f() -> std.Result<u64, E> { .<caret> }"))
+    }
+
     fun testLeadingDotOnlyForStandardEnums() {
         val custom = "enum Option<T> { Empty, Value(T) }\n"
         assertEmpty(names(custom + "fn f() -> Option<u64> { return .<caret> }"))
