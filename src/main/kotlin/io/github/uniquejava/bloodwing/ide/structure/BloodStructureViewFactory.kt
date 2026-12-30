@@ -11,6 +11,7 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.psi.PsiFile
 import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
+import io.github.uniquejava.bloodwing.lang.analysis.BloodOutline
 import io.github.uniquejava.bloodwing.lang.analysis.OutlineItem
 import io.github.uniquejava.bloodwing.lang.analysis.OutlineItem.Kind
 
@@ -25,29 +26,24 @@ private class BloodStructureModel(private val file: PsiFile, editor: Editor?) :
     StructureViewModelBase(file, editor, Node(file)) {
     override fun getCurrentEditorElement(): Any? {
         val offset = editor?.caretModel?.offset ?: return null
-        val items = file.outline()
-        val item = items.lastOrNull { it.start <= offset } ?: return null
-        if (item.kind != Kind.NAMESPACE) return item
-        return items.first { it.kind == Kind.NAMESPACE && it.namespace == item.namespace }
+        return file.outline()?.at(offset)
     }
 }
 
-private fun PsiFile.outline(): List<OutlineItem> {
-    if (!isValid) return emptyList()
-    val document = viewProvider.document ?: return emptyList()
+private fun PsiFile.outline(): BloodOutline? {
+    if (!isValid) return null
+    val document = viewProvider.document ?: return null
     return BloodAnalysis.current(document, virtualFile?.url ?: name).outline
 }
 
 private class Node(
     private val file: PsiFile,
     private val item: OutlineItem? = null,
-    private val label: String = item?.name ?: file.name,
+    private val members: Array<Node>? = null,
 ) : StructureViewTreeElement, ItemPresentation {
-    private val members = mutableListOf<Node>()
-
     override fun getValue() = item ?: file
     override fun getPresentation() = this
-    override fun getPresentableText() = label
+    override fun getPresentableText() = item?.name ?: file.name
     override fun getIcon(unused: Boolean) = when (item?.kind) {
         null -> file.fileType.icon
         Kind.NAMESPACE -> AllIcons.Nodes.Package
@@ -64,7 +60,7 @@ private class Node(
     }
 
     // The platform can skip a tree refresh for whitespace edits. Its range marker follows the name.
-    private val target = file.virtualFile?.let { OpenFileDescriptor(file.project, it, item?.offset ?: 0) }
+    private val target = file.virtualFile?.let { OpenFileDescriptor(file.project, it, item?.nameStart ?: 0) }
     override fun canNavigate() = file.isValid && target?.canNavigate() == true && target.rangeMarker?.isValid != false
     override fun canNavigateToSource() = canNavigate()
     override fun navigate(requestFocus: Boolean) {
@@ -72,25 +68,11 @@ private class Node(
     }
 
     override fun getChildren(): Array<Node> {
-        if (item != null) return members.toTypedArray()
-        val roots = mutableListOf<Node>()
-        for ((_, entries) in file.outline().groupBy { it.namespace }) {
-            val section = entries.firstOrNull { it.kind == Kind.NAMESPACE }
-            val top = if (section == null) roots else Node(file, section).also { roots.add(it) }.members
-            val types = entries.filter { it.kind in listOf(Kind.STRUCT, Kind.ENUM, Kind.TYPE) }.associateBy { it.name }
-            val nodes = entries.filter { it.kind in listOf(Kind.STRUCT, Kind.ENUM, Kind.TYPE, Kind.SERVICE, Kind.LAYER) }
-                .associate { it.start to Node(file, it) }
-            for (entry in entries) {
-                if (entry.kind == Kind.NAMESPACE) continue
-                val owner = entry.parent ?: when (entry.kind) {
-                    Kind.METHOD, Kind.CONSTANT -> types[entry.name.substringBeforeLast('.', "")]?.start
-                    else -> null
-                }
-                val parent = nodes[owner]
-                val name = if (parent != null) entry.name.substringAfterLast('.') else entry.name
-                (parent?.members ?: top).add(nodes[entry.start] ?: Node(file, entry, name))
-            }
-        }
-        return roots.toTypedArray()
+        if (members != null) return members
+        val outline = file.outline() ?: return emptyArray()
+        fun nodes(parent: OutlineItem?): Array<Node> = outline.childrenOf(parent).map {
+            Node(file, it, nodes(it))
+        }.toTypedArray()
+        return nodes(null)
     }
 }

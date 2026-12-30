@@ -40,7 +40,9 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
 
     val tests = mutableMapOf<Int, TestDeclaration>()
     val sections = mutableMapOf<Int, String>()
-    val outline = mutableListOf<OutlineItem>()
+    private val sourceItems = mutableListOf<OutlineItem>()
+    private val closingOwners = mutableMapOf<Int, OutlineItem>()
+    val outline by lazy { BloodOutline(sourceItems, closingOwners) }
 
     init {
         val lexer = BloodLexer()
@@ -139,8 +141,6 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
     }
 
-    private data class Owner(val name: String, val kind: Kind, val start: Int)
-
     private fun pathLast(first: Int): Int {
         var last = first
         while (word(last + 1) == "." && last + 2 < words.size) last += 2
@@ -153,7 +153,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     private fun readDeclarations(source: CharSequence): List<BloodDeclaration> = buildList {
         var namespace = ""
         val bodies = ArrayDeque<Int>()
-        val owners = mutableMapOf<Int, Owner>()
+        val owners = mutableMapOf<Int, OutlineItem>()
         var testBody = -1
         var testKeyword = -1
         for (i in words.indices) {
@@ -172,28 +172,31 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                         .ifEmpty { "<incomplete at $i>" }
                     sections[i] = namespace
                     if (!namespace.startsWith('<')) {
-                        outline.add(OutlineItem(namespace, Item.NAMESPACE, namespace, starts[i], starts[i + 1]))
+                        sourceItems.add(OutlineItem(namespace, Item.NAMESPACE, namespace, starts[i], starts[i + 1]))
                     }
                     bodies.clear()
                 }
                 "{" -> bodies.addLast(i)
                 "test", "prop" -> if (bodies.isEmpty() && !namespace.startsWith('<')) {
                     val end = stringEnds[i + 1] ?: continue
-                    testBody = testBodyStart(end + 1) ?: continue
+                    testBody = testBodyStart(end + 1, property = token == "prop") ?: continue
                     testKeyword = i
                 }
-                "}" -> if (bodies.removeLastOrNull() == testBody) {
+                "}" -> {
+                    val open = bodies.removeLastOrNull() ?: continue
+                    owners[open]?.let { closingOwners[starts[i]] = it }
+                    if (open != testBody) continue
                     val lexer = BloodLexer()
                     lexer.start(source, starts[testKeyword + 1], starts[testBody], 0)
                     val title = lexer.stringValue(literalHoles = true) ?: continue
                     if (title.isEmpty() || '\u0000' in title) continue
                     tests[starts[testKeyword]] = TestDeclaration(namespace, title)
-                    outline.add(OutlineItem(namespace, Item.TEST, title, starts[testKeyword], starts[testKeyword + 1]))
+                    sourceItems.add(OutlineItem(namespace, Item.TEST, title, starts[testKeyword], starts[testKeyword + 1]))
                 }
                 "const" -> if (bodies.isEmpty()) {
                     val last = pathLast(i + 1)
                     if (word(last + 1) != ":") continue
-                    outline.add(OutlineItem(namespace, Item.CONSTANT, path(i + 1, last), starts[i], starts[last]))
+                    sourceItems.add(OutlineItem(namespace, Item.CONSTANT, path(i + 1, last), starts[i], starts[last]))
                     if (last != i + 1) continue
                     add(BloodDeclaration(origin, starts[i], namespace, Kind.CONSTANT, name, isPrivate, declaredType = typeAt(i + 3)))
                 }
@@ -203,48 +206,40 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                         add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate))
                     }
                     if (token != "bundle") {
-                        val kind = if (token == "service") Kind.OPERATION else Kind.IMPLEMENTATION
-                        val owner = typeAt(i + 1)
-                        if (owner.isNotEmpty()) {
-                            val item = if (token == "service") Item.SERVICE else Item.LAYER
-                            outline.add(OutlineItem(namespace, item, owner, starts[i], starts[i + 1]))
-                        }
+                        val kind = if (token == "service") Item.SERVICE else Item.LAYER
+                        val owner = OutlineItem(namespace, kind, typeAt(i + 1), starts[i], starts[i + 1])
+                        if (owner.name.isNotEmpty()) sourceItems.add(owner)
                         val open = ownerBody(i + 2) ?: continue
-                        owners[open] = Owner(owner, kind, starts[i])
+                        owners[open] = owner
                     }
                 }
                 "struct", "enum", "type" -> if (bodies.isEmpty()) {
-                    if (token == "type" && (i + 1 in lineSeparators || word(i + 2) != "=")) continue
+                    val last = pathLast(i + 1)
+                    if (token == "type" && (i + 1 in lineSeparators || word(last + 1) != "=")) continue
                     val initial = name.firstOrNull() ?: continue
                     if (name in BloodWords.RESERVED || (!initial.isLetter() && initial != '_')) continue
-                    val kind = when (token) {
-                        "struct" -> Kind.STRUCT
-                        "enum" -> Kind.ENUM
-                        else -> Kind.TYPE
+                    val (kind, item) = when (token) {
+                        "struct" -> Kind.STRUCT to Item.STRUCT
+                        "enum" -> Kind.ENUM to Item.ENUM
+                        else -> Kind.TYPE to Item.TYPE
                     }
-                    val body = word(i + 2) == "{"
-                    val item = when (kind) {
-                        Kind.STRUCT -> Item.STRUCT
-                        Kind.ENUM -> Item.ENUM
-                        else -> Item.TYPE
-                    }
-                    val last = pathLast(i + 1)
-                    outline.add(OutlineItem(namespace, item, path(i + 1, last), starts[i], starts[last]))
-                    if (kind == Kind.STRUCT) {
-                        val open = if (word(last + 1) == "<") typeArgumentsEnd(last + 1, allowBounds = true) else last + 1
-                        if (word(open) == "{") forEachTopLevel(open + 1) { field ->
-                            if (word(field + 1) == ":") {
-                                outline.add(OutlineItem(namespace, Item.FIELD, word(field), starts[field], parent = starts[i]))
-                            }
-                        }
-                    }
-                    val fields = if (kind == Kind.STRUCT && body) bindings(i + 3) else emptyList()
-                    val variants = if (kind == Kind.ENUM && body) variants(i + 3) else emptyList()
+                    val declaration = OutlineItem(namespace, item, path(i + 1, last), starts[i], starts[last])
+                    sourceItems.add(declaration)
+                    if (kind == Kind.TYPE && last != i + 1) continue
+                    val open = if (kind == Kind.STRUCT && word(last + 1) == "<") {
+                        typeArgumentsEnd(last + 1, allowBounds = true)
+                    } else last + 1
+                    val fields = if (kind == Kind.STRUCT && word(open) == "{") {
+                        owners[open] = declaration
+                        // Generic and qualified structures have source fields but no resolved fields for completion.
+                        bindings(open + 1, fieldOwner = declaration, resolve = open == i + 2)
+                    } else emptyList()
+                    val variants = if (kind == Kind.ENUM && word(i + 2) == "{") variants(i + 3) else emptyList()
                     add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate,
                         fields = fields, variants = variants))
                 }
                 "fn" -> {
-                    val owner = owners[bodies.lastOrNull()]
+                    val owner = owners[bodies.lastOrNull()]?.takeUnless { it.kind == Item.STRUCT }
                     val visible = bodies.isEmpty() || owner != null
                     val function = readFunction(i, namespace, owner, isPrivate, visible) ?: continue
                     if (visible) add(function)
@@ -281,13 +276,14 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
     }
 
-    private fun testBodyStart(from: Int): Int? {
+    private fun testBodyStart(from: Int, property: Boolean): Int? {
         var i = from
         if (word(i) == "(") {
             val close = forEachTopLevel(i + 1) {}
             if (word(close) != ")") return null
             i = close + 1
         }
+        if (property && word(i) == "where") i = afterGuard(i + 1) ?: return null
         if (word(i) == "provide" && word(i + 1) == "{") {
             val close = forEachTopLevel(i + 2) {}
             if (close == i + 2 || word(close) != "}") return null
@@ -296,12 +292,29 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return i.takeIf { word(it) == "{" }
     }
 
-    // A default layer path or an effect list can precede the actual body.
+    private fun afterGuard(from: Int): Int? {
+        forEachTopLevel(from) { i ->
+            if (word(i - 1) == ".") return@forEachTopLevel
+            when (word(i)) {
+                "{", "provide" -> return i.takeIf { it > from }
+                "namespace", "test", "const" -> return null
+                "prop" -> if (i + 1 in stringEnds) return null
+            }
+            if (i in declarationHeads) return null
+        }
+        return null
+    }
+
+    // A layer parameter may itself have a function type or a braced default.
     private fun ownerBody(from: Int): Int? {
         var i = from
         while (i < words.size) {
             when (word(i)) {
                 "}", ";" -> return null
+                "(" -> {
+                    i = forEachTopLevel(i + 1) {}
+                    if (word(i) != ")") return null
+                }
                 "fn", "namespace", "service", "layer" -> if (word(i - 1) != ".") return null
                 "{" -> if (i in effectBraces) i = forEachTopLevel(i + 1) {} else return i
             }
@@ -310,10 +323,15 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return null
     }
 
-    private fun readFunction(i: Int, namespace: String, owner: Owner?, isPrivate: Boolean, visible: Boolean): BloodDeclaration? {
-        var nameIndex = i + 1
-        if (word(nameIndex) == "(") return null // Function pointer types have no parameter names.
-        while (word(nameIndex + 1) == ".") nameIndex += 2
+    private fun readFunction(
+        i: Int,
+        namespace: String,
+        owner: OutlineItem?,
+        isPrivate: Boolean,
+        visible: Boolean,
+    ): BloodDeclaration? {
+        if (word(i + 1) == "(") return null // Function pointer types have no parameter names.
+        val nameIndex = pathLast(i + 1)
         val method = nameIndex > i + 1
         val generic = word(nameIndex + 1) == "<"
         val open = if (generic) typeArgumentsEnd(nameIndex + 1, allowBounds = true) else nameIndex + 1
@@ -321,7 +339,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         if (visible) {
             val kind = if (method || owner != null) Item.METHOD else Item.FUNCTION
             val label = path(i + 1, nameIndex)
-            outline.add(OutlineItem(namespace, kind, label, starts[i], starts[nameIndex], owner?.start))
+            sourceItems.add(OutlineItem(namespace, kind, label, starts[i], starts[nameIndex], owner?.declarationStart))
         }
         parameterLists.add(open)
         val args = bindings(open + 1, fullTypes = true)
@@ -336,7 +354,11 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             typeText(result, end)
         } else ""
         val name = word(nameIndex)
-        val kind = owner?.kind ?: if (method) Kind.ASSOCIATED else Kind.FUNCTION
+        val kind = when (owner?.kind) {
+            Item.SERVICE -> Kind.OPERATION
+            Item.LAYER -> Kind.IMPLEMENTATION
+            else -> if (method) Kind.ASSOCIATED else Kind.FUNCTION
+        }
         var fallible = false
         val effects = mutableListOf<String>()
         var inContract = false
@@ -415,11 +437,23 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
     }
 
-    private fun bindings(from: Int, fullTypes: Boolean = false): List<BloodSymbol> = buildList {
+    private fun bindings(
+        from: Int,
+        fullTypes: Boolean = false,
+        fieldOwner: OutlineItem? = null,
+        resolve: Boolean = true,
+    ): List<BloodSymbol> = buildList {
         var typeEnd = from
+        var owner = fieldOwner
         forEachTopLevel(from) { i ->
             if (i < typeEnd) return@forEachTopLevel
+            // A new section ends an unfinished structure even when its closing brace is missing.
+            if (word(i) == "namespace" && word(i - 1) != ".") owner = null
             if (word(i + 1) == ":") {
+                owner?.let {
+                    sourceItems.add(OutlineItem(it.namespace, Item.FIELD, word(i), starts[i], ownerStart = it.declarationStart))
+                }
+                if (!resolve) return@forEachTopLevel
                 declarationColons.add(i + 1)
                 val modifier = word(i - 1)
                 val mode = if (modifier == "move" || modifier == "mut") modifier else ""
@@ -546,8 +580,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         }
         val initial = word(first).firstOrNull() ?: return first
         if (!initial.isLetter() && initial != '_') return first
-        var i = first + 1
-        while (word(i) == "." && i + 1 < words.size) i += 2
+        var i = pathLast(first) + 1
         if (word(i) == "<") {
             i = typeArgumentsEnd(i)
             if (word(i - 1) != ">") return first
