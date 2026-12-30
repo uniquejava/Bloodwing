@@ -12,9 +12,9 @@ The [0.4.0 milestone](https://github.com/uniquejava/Bloodwing/milestone/1) cover
 | --- | --- | --- |
 | 1 | [T4 · #29 · Custom enum completion](https://github.com/uniquejava/Bloodwing/issues/29) | Complete `status: .` with `Open` or `Paid` from another file. In a simple `match`, suggest remaining variants and preserve existing arguments. |
 | 2 | [T8 · #33 · Pattern-bound locals](https://github.com/uniquejava/Bloodwing/issues/33) | When `average(classroom)` returns `Option<u64>`, complete `$me` as `$mean` with type `u64` in the `.Some(mean)` branch. Keep the binding out of `else` and the code after the block. |
-| 3 | [T6 · #31 · Comments and block strings](https://github.com/uniquejava/Bloodwing/issues/31) | Continue `///` on Enter, toggle a documentation comment without leaving a stray slash and pair triple quotes with the caret inside the block. |
-| 4 | [T5 · #30 · Structure View](https://github.com/uniquejava/Bloodwing/issues/30) | Find types, functions, services, layers and tests without LSP. Navigate to the correct `Line` in `shop` or `shop.invoice` when a namespace reopens. |
-| 5 | [T7 · #32 · Generic structures](https://github.com/uniquejava/Bloodwing/issues/32) | For `Parcel<Line>`, use the concrete type in member completion, local type hints and parameter info. Leave unresolved arguments unknown. |
+| 3 | [T5 · #30 · Structure View](https://github.com/uniquejava/Bloodwing/issues/30) | Find types, functions, services, layers and tests without LSP. Navigate to the correct `Line` in `shop` or `shop.invoice` when a namespace reopens. |
+| 4 | [T7 · #32 · Generic structures](https://github.com/uniquejava/Bloodwing/issues/32) | For `Parcel<Line>`, use the concrete type in member completion, local type hints and parameter info. Leave unresolved arguments unknown. |
+| 5 | [T6 · #31 · Comments and block strings](https://github.com/uniquejava/Bloodwing/issues/31) | Continue `///` on Enter, toggle a documentation comment without leaving a stray slash and pair triple quotes with the caret inside the block. |
 
 The [editor design](architecture.md#editing-and-structure-view) covers comments, strings and Structure View. The [shared type queries](architecture.md#custom-enums-and-generic-structures) support enum completion and generic structures.
 

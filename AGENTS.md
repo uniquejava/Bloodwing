@@ -17,6 +17,10 @@ Choose the skill that fits the request. Read its `SKILL.md` before acting. If it
 
 For follow-ups, update the existing ticket. Questions and minor polish do not need a new ticket. If the user only asks for a ticket, stop after verifying it on GitHub.
 
+### Roadmap priorities
+
+Prioritize improvements developers will notice in everyday coding. Weigh how often a problem occurs, how much it interrupts the task and how many workflows benefit from fixing it. Give concrete problems reported during real use priority over assumptions about what someone will learn next. Tutorial order does not determine ticket priority.
+
 ### Next ticket
 
 When the user says “继续下一张票” or asks for the next ticket, implement **one** ticket without asking them to pick it.
