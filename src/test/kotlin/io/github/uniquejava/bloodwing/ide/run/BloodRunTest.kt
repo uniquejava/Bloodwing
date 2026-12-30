@@ -15,6 +15,7 @@ import com.intellij.execution.process.CapturingProcessAdapter
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.execution.runners.ProgramRunner
+import com.intellij.execution.testframework.sm.runner.ui.SMTRunnerConsoleView
 import com.intellij.icons.AllIcons
 import com.intellij.ide.DataManager
 import com.intellij.openapi.actionSystem.ActionGroup
@@ -473,7 +474,10 @@ class BloodRunTest : BasePlatformTestCase() {
             """{"choices":[],"exclusions":[{"name":"shop.skip me","why":"wip"}],"ok":true}"""
         }
         assertEquals(listOf("test", ".", "--exact", "-k", "shop.skip me"), command.parametersList.list)
-        if (findBlood() != null) assertTrue("skipped=1 " in runOutput(selected))
+        if (findBlood() != null) {
+            val output = runOutput(selected)
+            assertTrue(output, "skipped=1 " in output && "wip" in output)
+        }
     }
 
     fun testOnlyTopLevelMainGetsARunIcon() {
@@ -782,6 +786,13 @@ class BloodRunTest : BasePlatformTestCase() {
         try {
             PlatformTestUtil.waitWithEventsDispatching("blood run did not finish", { process.isProcessTerminated }, 60)
             assertEquals(capture.output.stderr, 0, process.exitCode)
+            if ((settings.configuration as BloodRunConfiguration).target.kind != BloodRunKind.PROGRAM) {
+                val viewer = (result.executionConsole as SMTRunnerConsoleView).resultsViewer
+                PlatformTestUtil.waitWithEventsDispatching("Test tree still running", { !viewer.isRunning }, 5)
+                assertEquals(capture.output.stdout, 0, viewer.failedTestCount)
+                assertEquals(1, viewer.finishedTestCount)
+                return viewer.testsRootNode.consoleText()
+            }
             return capture.output.stdout.trim()
         } finally {
             if (!process.isProcessTerminated) process.destroyProcess()

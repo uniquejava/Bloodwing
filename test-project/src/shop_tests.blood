@@ -1,5 +1,8 @@
 namespace shop
 
+// Change 2_100 to 2_101 and choose Run Related Tests in this file. Expect four passes and one failure.
+// Double-click the failure to reach the assertion (2100 != 2101). Restore 2_100 and choose
+// Rerun Failed Tests. Only this test should run, and it should pass.
 test "totals use the provided prices" {
     provide { Prices.Fixed } {
         assert total([Line.new("tea", 2)?, Line.new("mug", 1)?]) == 2_100

@@ -38,6 +38,8 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
+    <!-- The test runner moved out of the platform in 2026.3. -->
+    <depends optional="true" config-file="blood-test-runner.xml">com.intellij.platform.testRunner</depends>
     <depends optional="true" config-file="blood-lsp.xml">com.intellij.modules.lsp</depends>
     <incompatible-with>dev.mhartington.blood</incompatible-with>
 

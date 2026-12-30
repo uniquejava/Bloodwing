@@ -45,6 +45,8 @@ To run one test, click the triangle beside `test` in a package source. Try “to
 
 Right-click in a package source and choose **Run Related Tests** to let Blood select tests for that file, including tests in other files. Try [prices.blood](test-project/src/prices.blood). **Run All Package Tests** runs only the package that owns the file, even in a workspace.
 
+The Run window groups tests by namespace. Select a test to see its output, cache status or skip reason. Double-click a failure to open the assertion. **Rerun Failed Tests** retries just the failed tests from that run.
+
 ## Development
 
 Issues and pull requests are welcome. [Report a bug](https://github.com/uniquejava/Bloodwing/issues/new), [try the sample project](CONTRIBUTING.md#try-the-shop-example), or explore the [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).

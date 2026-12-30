@@ -45,6 +45,8 @@
 
 在包内源码编辑器中右键选择 **Run Related Tests**，Blood 会选出与当前文件相关的测试，包括其他文件中的测试。可以用 [prices.blood](test-project/src/prices.blood) 试试。选择 **Run All Package Tests** 只会运行当前文件所属包的全部测试，即使工作区中还有其他包。
 
+Run 窗口按命名空间显示测试。选中测试可查看输出、缓存状态或跳过原因。双击失败的测试可跳转到断言，点击 **Rerun Failed Tests** 只重跑本次失败的测试。
+
 ## 开发
 
 欢迎提交 Issue 和 PR。你可以[反馈问题](https://github.com/uniquejava/Bloodwing/issues/new)、[试用示例项目](CONTRIBUTING.md#try-the-shop-example)，或阅读[架构指南](docs/architecture.zh-CN.md)和[路线图](docs/roadmap.zh-CN.md)。

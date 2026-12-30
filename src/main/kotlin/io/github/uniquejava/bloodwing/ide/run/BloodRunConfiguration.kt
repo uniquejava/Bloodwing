@@ -10,6 +10,7 @@ import com.intellij.execution.configurations.ConfigurationFactory
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.LocatableConfigurationBase
 import com.intellij.execution.configurations.LocatableRunConfigurationOptions
+import com.intellij.execution.configurations.RunProfileState
 import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.configurations.SimpleConfigurationType
 import com.intellij.execution.process.CapturingProcessHandler
@@ -17,6 +18,7 @@ import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessHandlerFactory
 import com.intellij.execution.process.ProcessTerminatedListener
 import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.execution.runners.ProgramRunner
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.application.runReadAction
 import com.intellij.openapi.options.SettingsEditor
@@ -56,7 +58,12 @@ enum class BloodRunKind(val entryLabel: String?) {
     PACKAGE(null),
 }
 
-internal data class BloodRunTarget(val directory: String, val entry: String, val kind: BloodRunKind = BloodRunKind.PROGRAM) {
+internal data class BloodRunTarget(
+    val directory: String,
+    val entry: String,
+    val kind: BloodRunKind = BloodRunKind.PROGRAM,
+    val failures: List<ListedTest> = emptyList(),
+) {
     val displayName: String
         get() = when (kind) {
             BloodRunKind.PROGRAM -> entry.substringAfterLast('/')
@@ -83,6 +90,19 @@ internal data class BloodRunTarget(val directory: String, val entry: String, val
         if (executable == null) throw ExecutionException("Install the Blood toolchain or add blood to PATH.")
         validationError()?.let { throw ExecutionException(it) }
         fun command() = GeneralCommandLine(executable.toString()).withWorkingDirectory(Path.of(directory))
+        if (failures.isNotEmpty()) {
+            val names = failures.map { it.name }
+            fun retry(selectors: List<String>) = command().withParameters("test").withParameters(selectors)
+                .withParameters("--exact").withParameters(names.flatMap(::testFilter))
+            fun matches(selectors: List<String>): Boolean {
+                val tests = listedTests(listTests(retry(selectors).withParameters("--list", "--json")), includeSkipped = true)
+                return tests.size == failures.size && tests.toSet() == failures.toSet()
+            }
+            val local = listOf(".")
+            if (matches(local)) return retry(local)
+            if (names.none { it.startsWith('-') } && matches(names)) return retry(names)
+            throw ExecutionException("Cannot uniquely select the failed Blood tests in $directory.")
+        }
         when (kind) {
             BloodRunKind.PROGRAM -> return command().withParameters("run", entry)
             BloodRunKind.PACKAGE -> return packageTests(::command, listTests)
@@ -147,7 +167,7 @@ internal data class BloodRunTarget(val directory: String, val entry: String, val
 
 private fun testFilter(name: String) = if (name.startsWith('-')) listOf("-k=$name") else listOf("-k", name)
 
-private data class ListedTest(val name: String, val path: String?)
+internal data class ListedTest(val name: String, val path: String?)
 
 private fun listedTests(listing: String, includeSkipped: Boolean = false): List<ListedTest> {
     fun invalid(): Nothing = throw ExecutionException("Cannot read the Blood test selection.")
@@ -199,14 +219,21 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
         target.validationError()?.let { throw RuntimeConfigurationError(it) }
     }
 
-    private fun listTests(command: GeneralCommandLine): String {
+    internal fun listTests(command: GeneralCommandLine): String {
         val progress = ProgressManager.getInstance()
         return progress.runProcessWithProgressSynchronously(ThrowableComputable<String, ExecutionException> {
             val handler = CapturingProcessHandler(command)
             val output = handler.runProcessWithProgressIndicator(progress.progressIndicator)
             ProgressManager.checkCanceled()
             if (output.exitCode != 0) {
-                throw ExecutionException(output.stderr.trim().ifEmpty {
+                val reason = try {
+                    JsonParser.parseString(output.stdout).takeIf { it.isJsonObject }?.asJsonObject?.refusalText()
+                } catch (_: JsonParseException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                throw ExecutionException(reason?.takeIf { it.isNotBlank() } ?: output.stderr.trim().ifEmpty {
                     if (target.kind == BloodRunKind.PACKAGE) "Cannot select Blood tests in ${target.directory}."
                     else "Cannot find Blood test '${target.entry}'. Check the name and run it from the gutter."
                 })
@@ -215,13 +242,29 @@ class BloodRunConfiguration(project: Project, factory: ConfigurationFactory) :
         }, "Selecting Blood Tests", true, project)
     }
 
-    override fun getState(executor: Executor, environment: ExecutionEnvironment) = object : CommandLineState(environment) {
-        override fun startProcess(): ProcessHandler {
-            val command = target.commandLine(TrustedProjects.isProjectTrusted(project), findBlood(), ::listTests)
-            return ProcessHandlerFactory.getInstance().createColoredProcessHandler(command).also {
-                ProcessTerminatedListener.attach(it)
+    override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
+        val selection = target
+        if (selection.kind != BloodRunKind.PROGRAM) return BloodTestState(this, selection)
+        return object : CommandLineState(environment) {
+            override fun startProcess(): ProcessHandler {
+                val command = selection.commandLine(TrustedProjects.isProjectTrusted(project), findBlood(), ::listTests)
+                return ProcessHandlerFactory.getInstance().createColoredProcessHandler(command).also {
+                    ProcessTerminatedListener.attach(it)
+                }
             }
         }
+    }
+}
+
+internal class BloodTestState(
+    private val configuration: BloodRunConfiguration,
+    val selection: BloodRunTarget,
+) : RunProfileState {
+    override fun execute(executor: Executor, runner: ProgramRunner<*>) = with(configuration) {
+        val command = selection.commandLine(TrustedProjects.isProjectTrusted(project), findBlood(), ::listTests)
+        val process = ProcessHandlerFactory.getInstance().createProcessHandler(command.withParameters("--json"))
+        ProcessTerminatedListener.attach(process)
+        testResult(executor, process, selection)
     }
 }
 

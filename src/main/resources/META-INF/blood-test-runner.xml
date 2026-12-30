@@ -1,0 +1,2 @@
+<!-- Gives the plugin class loader access to the bundled test runner on newer IDEs. -->
+<idea-plugin/>
