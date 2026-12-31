@@ -6,7 +6,6 @@ import com.intellij.openapi.editor.highlighter.HighlighterIterator
 import com.intellij.psi.PsiFile
 import com.intellij.psi.TokenType
 import com.intellij.util.text.CharArrayUtil
-import io.github.uniquejava.bloodwing.lang.syntax.BloodLexer
 import io.github.uniquejava.bloodwing.lang.syntax.BloodTokenTypes as T
 
 class BloodQuoteHandler : MultiCharQuoteHandler {
@@ -18,7 +17,7 @@ class BloodQuoteHandler : MultiCharQuoteHandler {
         iterator.retreat()
         return when (iterator.tokenType) {
             TokenType.WHITE_SPACE, T.LPAREN, T.LBRACKET, T.LBRACE, T.INTERPOLATION_START,
-            T.OPERATOR, T.COLON, T.COMMA, T.KEYWORD -> "\"\"\""
+            T.OPERATOR, T.COLON, T.COMMA, T.SEMICOLON, T.KEYWORD -> "\"\"\""
             else -> null
         }
     }
@@ -26,38 +25,49 @@ class BloodQuoteHandler : MultiCharQuoteHandler {
     override fun insertClosingQuote(editor: Editor, offset: Int, file: PsiFile, closingQuote: CharSequence) {
         val document = editor.document
         val line = document.getLineNumber(offset)
-        val start = document.getLineStartOffset(line)
         val text = document.charsSequence
+        val lineEnd = document.getLineEndOffset(line)
+        val closer = if (CharArrayUtil.shiftForward(text, offset, " \t") == lineEnd && lineEnd < text.length) {
+            existingClosingLine(editor, lineEnd)
+        } else null
+        if (closer != null && closer > line + 1) return
+
         // Blood strips the closing margin from the value. Match it exactly, including tabs.
+        val start = document.getLineStartOffset(closer ?: line)
         val indent = text.substring(start, CharArrayUtil.shiftForward(text, start, " \t"))
-        val closer = if (offset == document.getLineEndOffset(line)) existingCloser(text, offset) else null
-        if (closer != null && document.getLineNumber(closer) > line + 1) return
-        val end = if (closer == null) "\n$indent$closingQuote" else ""
-        document.insertString(offset, "\n$indent$end")
+        val closingLine = if (closer == null) "\n$indent$closingQuote" else ""
+        document.insertString(offset, "\n$indent$closingLine")
         editor.caretModel.moveToOffset(offset + 1 + indent.length)
     }
 
-    // After typing the opener, the highlighter can mistake a later block for our closer.
-    // Read the suffix as it was before the edit. Only reuse a lone delimiter on its own line.
-    private fun existingCloser(text: CharSequence, offset: Int): Int? {
-        if (text.indexOf("\"\"\"", offset) < 0) return null
-        val lexer = BloodLexer()
-        lexer.start(text, offset, text.length, 0)
-        var candidate: Int? = null
-        while (lexer.tokenType != null) {
-            if (lexer.tokenEnd - lexer.tokenStart == 3) {
-                when (lexer.tokenType) {
-                    T.STRING_START -> {
-                        val before = CharArrayUtil.shiftBackward(text, lexer.tokenStart - 1, " \t")
-                        if (before < 0 || text[before] != '\n') return null
-                        candidate = lexer.tokenStart
-                    }
-                    T.STRING_END -> return null
-                }
+    // An incomplete block can swallow code up to another block's delimiter. Only reuse
+    // a closer when the body has no bare triple quotes and fits its closing margin.
+    private fun existingClosingLine(editor: Editor, lineEnd: Int): Int? {
+        val document = editor.document
+        val text = document.charsSequence
+        val token = editor.highlighter.createIterator(lineEnd)
+        var holes = 0
+        while (!token.atEnd()) {
+            when (token.tokenType) {
+                T.INTERPOLATION_START -> holes++
+                T.INTERPOLATION_END -> holes--
+                T.STRING_END -> if (holes == 0) break
+                T.STRING -> if (holes == 0 && token.end < text.length &&
+                    CharArrayUtil.indexOf(text, "\"\"\"", token.start, token.end) >= 0
+                ) return null
             }
-            lexer.advance()
+            token.advance()
         }
-        return candidate
+        if (token.atEnd()) return null
+
+        val closer = document.getLineNumber(token.start)
+        val margin = text.substring(document.getLineStartOffset(closer), token.start)
+        for (line in document.getLineNumber(lineEnd) + 1 until closer) {
+            val start = document.getLineStartOffset(line)
+            if (CharArrayUtil.regionMatches(text, start, margin)) continue
+            if (CharArrayUtil.shiftForward(text, start, " \t") < document.getLineEndOffset(line)) return null
+        }
+        return closer
     }
 
     override fun isOpeningQuote(iterator: HighlighterIterator, offset: Int): Boolean = when (iterator.tokenType) {

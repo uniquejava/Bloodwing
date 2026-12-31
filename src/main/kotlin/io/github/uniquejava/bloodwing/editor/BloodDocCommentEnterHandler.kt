@@ -29,8 +29,7 @@ class BloodDocCommentEnterHandler : EnterHandlerDelegate {
         val indent = document.charsSequence.substring(start, token.start)
         if (indent.isNotBlank()) return EnterHandlerDelegate.Result.Continue
         val continuation = "\n$indent/// "
-        val suffix = if (document.charsSequence.getOrNull(offset) == ' ') offset + 1 else offset
-        document.replaceString(offset, suffix, continuation)
+        document.insertString(offset, continuation)
         editor.caretModel.moveToOffset(offset + continuation.length)
         return EnterHandlerDelegate.Result.Stop
     }

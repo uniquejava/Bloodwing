@@ -79,18 +79,33 @@ class BloodFeaturesTest : BasePlatformTestCase() {
     }
 
     fun testCommentSelectionWithCodeRoundTrips() {
-        val original = "<selection>/// Doc\n//note\nfn f() {}\n<caret></selection>"
+        val original = "<selection>/// Doc\n //note\n//note\nfn f() {}\n<caret></selection>"
         myFixture.configureByText("a.blood", original)
         myFixture.testAction(CommentByLineCommentAction())
-        myFixture.checkResult("<selection>// /// Doc\n// //note\n//fn f() {}\n<caret></selection>")
+        myFixture.checkResult("<selection>////// Doc\n// //note\n/////note\n//fn f() {}\n<caret></selection>")
         myFixture.testAction(CommentByLineCommentAction())
         myFixture.checkResult(original)
+    }
+
+    fun testUncommentOrdinaryLinesKeepsNativeSpacing() {
+        myFixture.configureByText("a.blood", "<selection>// /path\n    //\n<caret></selection>fn f() {}")
+        myFixture.testAction(CommentByLineCommentAction())
+        myFixture.checkResult("<selection> /path\n\n<caret></selection>fn f() {}")
     }
 
     fun testCommentActionLeavesLiteralSlashesInBlockString() {
         myFixture.configureByText("a.blood", "\"\"\"\n<caret>/// literal\n\"\"\"")
         myFixture.testAction(CommentByLineCommentAction())
         myFixture.checkResult("\"\"\"\n/// literal\n<caret>\"\"\"")
+    }
+
+    fun testCommentActionInsideBlockStringDoesNotHideTheCloser() {
+        for (line in listOf("\"\"\"", "\$name", "\${f()}")) {
+            val tail = if (line == "\"\"\"") "let next = 1" else "\"\"\""
+            myFixture.configureByText("a.blood", "let s = \"\"\"\ntext\n<caret>$line\n$tail")
+            myFixture.testAction(CommentByLineCommentAction())
+            myFixture.checkResult("let s = \"\"\"\ntext\n$line\n<caret>$tail")
+        }
     }
 
     fun testBraceMatching() {
@@ -131,6 +146,7 @@ class BloodFeaturesTest : BasePlatformTestCase() {
         typing("fn f() -> str {\n    <caret>\n}", quotes, "fn f() -> str {\n    $quotes\n    <caret>\n    $quotes\n}")
         typing("\tlet text = <caret>\n\tnext()", quotes + "hello", "\tlet text = $quotes\n\thello<caret>\n\t$quotes\n\tnext()")
         typing("f(<caret>)", quotes, "f($quotes\n<caret>\n$quotes)")
+        typing("    let x = 1;<caret>", quotes, "    let x = 1;$quotes\n    <caret>\n    $quotes")
     }
 
     fun testBlockStringRespectsQuoteSetting() {
@@ -159,8 +175,14 @@ class BloodFeaturesTest : BasePlatformTestCase() {
     fun testRetypingBlockOpenerKeepsExistingContentAndCloser() {
         val quotes = "\"\"\""
         typing("    <caret>\n    $quotes", quotes, "    $quotes\n    <caret>\n    $quotes")
+        typing("    <caret>\n        $quotes", quotes + "hello", "    $quotes\n        hello<caret>\n        $quotes")
         val body = "\n    Hello \$name\n    $quotes\n}"
         typing("    <caret>$body", quotes, "    $quotes<caret>$body")
+        val later = "\nfn g() {\n    $quotes\n    other\n    $quotes\n}"
+        typing("    <caret>$body$later", quotes, "    $quotes<caret>$body$later")
+        typing("    <caret>  $body", quotes, "    $quotes<caret>  $body")
+        val literal = "\n    He said \"hi\n    \\$quotes\n    $quotes"
+        typing("    <caret>$literal", quotes, "    $quotes<caret>$literal")
     }
 
     fun testNewBlockDoesNotBorrowTheNextBlocksDelimiter() {
@@ -169,6 +191,8 @@ class BloodFeaturesTest : BasePlatformTestCase() {
             val later = "\n}\nfn g() {\n    $next$quotes\n    other\n    $quotes\n}"
             typing("    <caret>$later", quotes, "    $quotes\n    <caret>\n    $quotes$later")
         }
+        val sibling = "\n    let other = $quotes\n    other\n    $quotes\n}"
+        typing("    let s = <caret>$sibling", quotes, "    let s = $quotes\n    <caret>\n    $quotes$sibling")
     }
 
     fun testBlockPairAndDocEnterUndoWithTheKeystroke() {
@@ -201,7 +225,7 @@ class BloodFeaturesTest : BasePlatformTestCase() {
 
     fun testEnterContinuesDocComment() {
         typing("    /// Summary<caret>\nfn f() {}", "\n", "    /// Summary\n    /// <caret>\nfn f() {}")
-        typing("\t/// First<caret> second", "\n", "\t/// First\n\t/// <caret>second")
+        typing("\t/// First<caret>    example", "\n", "\t/// First\n\t/// <caret>    example")
         typing("/// first<caret>second", "\n", "/// first\n/// <caret>second")
     }
 
