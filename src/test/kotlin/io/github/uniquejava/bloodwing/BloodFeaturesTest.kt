@@ -1,5 +1,6 @@
 package io.github.uniquejava.bloodwing
 
+import com.intellij.codeInsight.CodeInsightSettings
 import com.intellij.codeInsight.generation.actions.CommentByLineCommentAction
 import com.intellij.codeInsight.highlighting.BraceMatchingUtil
 import com.intellij.ide.fileTemplates.FileTemplateManager
@@ -7,9 +8,11 @@ import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.lang.LanguageParserDefinitions
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.command.undo.UndoManager
 import com.intellij.openapi.editor.HighlighterColors
 import com.intellij.openapi.editor.ex.EditorEx
 import com.intellij.openapi.extensions.PluginId
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.psi.PsiComment
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.util.PsiTreeUtil
@@ -59,6 +62,37 @@ class BloodFeaturesTest : BasePlatformTestCase() {
         myFixture.checkResult("let x = 1\n<caret>")
     }
 
+    fun testUncommentDocLine() {
+        myFixture.configureByText("a.blood", "    <caret>/// Summary\n")
+        myFixture.testAction(CommentByLineCommentAction())
+        myFixture.checkResult("    Summary\n<caret>")
+    }
+
+    fun testUncommentDocBlockAndMixedComments() {
+        for (extra in listOf("", "    //note\n")) {
+            val lines = "    /// First\n\t////path\n    ///   indented\n"
+            myFixture.configureByText("a.blood", "<selection>$lines$extra<caret></selection>fn f() {}")
+            myFixture.testAction(CommentByLineCommentAction())
+            val note = if (extra.isEmpty()) "" else "    note\n"
+            myFixture.checkResult("<selection>    First\n\t/path\n      indented\n$note<caret></selection>fn f() {}")
+        }
+    }
+
+    fun testCommentSelectionWithCodeRoundTrips() {
+        val original = "<selection>/// Doc\n//note\nfn f() {}\n<caret></selection>"
+        myFixture.configureByText("a.blood", original)
+        myFixture.testAction(CommentByLineCommentAction())
+        myFixture.checkResult("<selection>// /// Doc\n// //note\n//fn f() {}\n<caret></selection>")
+        myFixture.testAction(CommentByLineCommentAction())
+        myFixture.checkResult(original)
+    }
+
+    fun testCommentActionLeavesLiteralSlashesInBlockString() {
+        myFixture.configureByText("a.blood", "\"\"\"\n<caret>/// literal\n\"\"\"")
+        myFixture.testAction(CommentByLineCommentAction())
+        myFixture.checkResult("\"\"\"\n/// literal\n<caret>\"\"\"")
+    }
+
     fun testBraceMatching() {
         for ((text, open, close) in listOf(
             Triple("f({ [1] })", 1, 9),
@@ -88,8 +122,64 @@ class BloodFeaturesTest : BasePlatformTestCase() {
         typing("<caret>", "'a'", "'a'<caret>")
         typing("<caret>name", "\"", "\"<caret>name")
         typing("\"abc<caret>", "\"", "\"abc\"<caret>")
-        typing("<caret>", "\"\"\"", "\"\"\"<caret>")
         typing("\"a <caret>\"", "\\\"", "\"a \\\"<caret>\"")
+    }
+
+    fun testBlockStringPairsWithMatchingMargins() {
+        val quotes = "\"\"\""
+        typing("<caret>", quotes, "$quotes\n<caret>\n$quotes")
+        typing("fn f() -> str {\n    <caret>\n}", quotes, "fn f() -> str {\n    $quotes\n    <caret>\n    $quotes\n}")
+        typing("\tlet text = <caret>\n\tnext()", quotes + "hello", "\tlet text = $quotes\n\thello<caret>\n\t$quotes\n\tnext()")
+        typing("f(<caret>)", quotes, "f($quotes\n<caret>\n$quotes)")
+    }
+
+    fun testBlockStringRespectsQuoteSetting() {
+        val settings = CodeInsightSettings.getInstance()
+        val old = settings.AUTOINSERT_PAIR_QUOTE
+        try {
+            settings.AUTOINSERT_PAIR_QUOTE = false
+            typing("    <caret>\n}", "\"\"\"", "    \"\"\"<caret>\n}")
+        } finally {
+            settings.AUTOINSERT_PAIR_QUOTE = old
+        }
+    }
+
+    fun testOnlyBlockOpenersArePaired() {
+        val quotes = "\"\"\""
+        typing("// <caret>", quotes, "// $quotes<caret>")
+        typing("/// <caret>", quotes, "/// $quotes<caret>")
+        typing("r#\"<caret>\"#", quotes, "r#\"$quotes<caret>\"#")
+        typing("$quotes\ntext <caret>\n$quotes", quotes, "$quotes\ntext $quotes<caret>\n$quotes")
+        typing("$quotes\ntext\n<caret>", quotes, "$quotes\ntext\n$quotes<caret>")
+        typing("let s = <caret>name", quotes, "let s = $quotes<caret>name")
+        typing("name<caret>", quotes, "name$quotes<caret>")
+        typing("let s = \"value\"<caret>", quotes, "let s = \"value\"$quotes<caret>")
+    }
+
+    fun testRetypingBlockOpenerKeepsExistingContentAndCloser() {
+        val quotes = "\"\"\""
+        typing("    <caret>\n    $quotes", quotes, "    $quotes\n    <caret>\n    $quotes")
+        val body = "\n    Hello \$name\n    $quotes\n}"
+        typing("    <caret>$body", quotes, "    $quotes<caret>$body")
+    }
+
+    fun testNewBlockDoesNotBorrowTheNextBlocksDelimiter() {
+        val quotes = "\"\"\""
+        for (next in listOf("let other = ", "")) {
+            val later = "\n}\nfn g() {\n    $next$quotes\n    other\n    $quotes\n}"
+            typing("    <caret>$later", quotes, "    $quotes\n    <caret>\n    $quotes$later")
+        }
+    }
+
+    fun testBlockPairAndDocEnterUndoWithTheKeystroke() {
+        fun checkUndo(before: String, key: String, after: String) {
+            typing(before, key, after)
+            val editor = requireNotNull(FileEditorManager.getInstance(project).selectedEditor)
+            UndoManager.getInstance(project).undo(editor)
+            myFixture.checkResult(before)
+        }
+        checkUndo("    \"\"<caret>", "\"", "    \"\"\"\n    <caret>\n    \"\"\"")
+        checkUndo("    /// Summary<caret>", "\n", "    /// Summary\n    /// <caret>")
     }
 
     fun testInterpolationIsClosed() {
@@ -107,6 +197,18 @@ class BloodFeaturesTest : BasePlatformTestCase() {
         typing("fn f() {\n    if x {\n        y\n    }<caret>\n}", "\n", "fn f() {\n    if x {\n        y\n    }\n    <caret>\n}")
         typing("fn f() {\n    // {<caret>\n}", "\n", "fn f() {\n    // {\n    <caret>\n}")
         typing("let x = \"{\"<caret>", "\n", "let x = \"{\"\n<caret>")
+    }
+
+    fun testEnterContinuesDocComment() {
+        typing("    /// Summary<caret>\nfn f() {}", "\n", "    /// Summary\n    /// <caret>\nfn f() {}")
+        typing("\t/// First<caret> second", "\n", "\t/// First\n\t/// <caret>second")
+        typing("/// first<caret>second", "\n", "/// first\n/// <caret>second")
+    }
+
+    fun testEnterLeavesOtherSlashesAlone() {
+        typing("    // Summary<caret>", "\n", "    // Summary\n    <caret>")
+        typing("\"\"\"\n/// Summary<caret>\n\"\"\"", "\n", "\"\"\"\n/// Summary\n<caret>\n\"\"\"")
+        typing("let s = \"/// Summary<caret>text\"", "\n", "let s = \"/// Summary\n<caret>text\"")
     }
 
     fun testFolding() {

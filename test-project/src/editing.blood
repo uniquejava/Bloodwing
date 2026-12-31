@@ -21,6 +21,12 @@ pub fn clamp(n: u64) -> u64 {
 }
 
 // 4. Folding: fold the function and the block string with the gutter arrows.
+//    Press Enter after the first doc line. Expect /// and a space. Undo, then select both doc lines
+//    and press Cmd+/ (Ctrl+/). All three slashes should disappear from each line. Undo again.
+//    Replace the entire string, keeping the first line's indent. Type three double quotes.
+//    The caret should sit between the delimiters, aligned with both. Type usage: shop, then undo.
+/// Show how to run the shop.
+/// Indent the description by two spaces.
 pub fn help() -> str {
     """
     usage: shop
@@ -52,7 +58,7 @@ test "the editing samples are real Blood" {
     assert label(4) == "double is 8"
     assert clamp(500) == 100
     assert six() == 6
-    assert help().starts_with("usage")
+    assert help() == "usage: shop\n  prints an order"
 }
 
 // 12. In Settings > Editor > Inlay Hints > Types, toggle Blood.

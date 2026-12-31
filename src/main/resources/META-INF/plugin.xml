@@ -78,6 +78,7 @@
         <lang.commenter language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodCommenter"/>
         <lang.braceMatcher language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodBraceMatcher"/>
         <lang.quoteHandler language="Blood" implementationClass="io.github.uniquejava.bloodwing.editor.BloodQuoteHandler"/>
+        <enterHandlerDelegate implementation="io.github.uniquejava.bloodwing.editor.BloodDocCommentEnterHandler"/>
         <typedHandler implementation="io.github.uniquejava.bloodwing.ide.completion.BloodAutoPopupHandler"/>
         <typedHandler implementation="io.github.uniquejava.bloodwing.editor.BloodInterpolationTypedHandler"/>
         <lineIndentProvider implementation="io.github.uniquejava.bloodwing.editor.BloodLineIndentProvider"/>

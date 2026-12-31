@@ -113,4 +113,3 @@ Releases go through `.github/workflows/release.yml`, described in [Releasing](CO
 ## Known gaps
 
 - Completion and formatting run locally. Blood 0.0.26 did not advertise server completion, formatting or rename.
-- Uncommenting a `///` line removes only two slashes, `"""` doesn't auto-close, and Enter doesn't continue a `///` comment.
