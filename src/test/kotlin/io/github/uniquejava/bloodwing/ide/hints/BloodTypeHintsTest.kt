@@ -43,11 +43,12 @@ class BloodTypeHintsTest : DeclarativeInlayHintsProviderTestCase() {
     """)
 
     fun testGenericFieldsAndCallsRequireKnownArguments() = checkHints("""
+        struct Plain { item: str }
         struct Parcel<Contents> { item: Contents }
         fn Parcel.replace<Value>(mut p: Parcel<Value>, move next: Value) -> Value {}
         struct Line { sku: str }
         struct Line { amount: u64 }
-        fn inspect<Value>(bare: Parcel, extra: Parcel<str, u64>, hole: Parcel<_>, missing: Parcel<Missing>,
+        fn inspect<Value>(plain: Plain<str>, bare: Parcel, extra: Parcel<str, u64>, hole: Parcel<_>, missing: Parcel<Missing>,
                            ambiguous: Parcel<Line>, generic: Parcel<Value>, nested: Parcel<Map<str, Missing>>) {
             let a = bare.item
             let b = extra.item
@@ -56,18 +57,61 @@ class BloodTypeHintsTest : DeclarativeInlayHintsProviderTestCase() {
             let e = ambiguous.replace("tea")
             let f = generic.item
             let g = nested.item
+            let h = plain.item
         }
     """)
 
     fun testGenericFunctionParameterDoesNotResolveToSameNamedStructure() = checkHints("""
         struct Parcel<Contents> { item: Contents }
         struct Product { sku: str }
+        fn make() -> Parcel<Product> {}
         fn before(p: Parcel<Product>) { let a«Product» = p.item }
         fn inspect<Product>(p: Parcel<Product>) {
             let b = p.item
             let c = p.item.sku
+            let local: Parcel<Product> = p
+            let e = local.item
+            let from_factory«Product» = make().item
         }
         fn after(p: Parcel<Product>) { let d«Product» = p.item }
+    """)
+
+    fun testGenericArgumentNamedLikeABuiltinPlaceholder() = checkHints("""
+        struct T { sku: str }
+        struct Parcel<Contents> { item: Contents }
+        fn Parcel.replace<Value>(mut p: Parcel<Value>, move next: Value) -> Value {}
+        fn inspect(p: Parcel<T>, values: Vec<_>) {
+            let item«T» = p.item
+            let old«T» = p.replace(item)
+            let label«str» = old.sku
+            let unknown = Vec.new()
+            let uncertain = values.get_cloned(0)
+        }
+    """)
+
+    fun testGenericListsAcceptNewlineSeparatorsAndTrailingCommas() = checkHints("""
+        struct Pair<First: Convert<str, u64>
+                    Second,> { one: First, two: Second }
+        fn inspect(p: Pair<Map<str, u64,>
+                           str,>) {
+            let counts«Map<str, u64>» = p.one
+            let label«str» = p.two.trim()
+        }
+    """)
+
+    fun testGenericArgumentsCheckTheNestedTypeArity() = checkHints("""
+        struct Parcel<Contents> { item: Contents }
+        enum Maybe<Value> { No, Yes(Value) }
+        fn inspect(a: Parcel<[u8; 4]>, b: Parcel<buf<u8>>, c: Parcel<simd<u32, 4>>,
+                    d: Parcel<Box<str>>, e: Parcel<Maybe>, f: Parcel<Maybe<str>>, g: Parcel<Map<str>>) {
+            let array«[u8; 4]» = a.item
+            let buffer«buf<u8>» = b.item
+            let lanes«simd<u32, 4>» = c.item
+            let boxed«Box<str>» = d.item
+            let missing = e.item
+            let maybe«Maybe<str>» = f.item
+            let incomplete = g.item
+        }
     """)
 
     fun testServiceResultAndShadowing() = checkHints("""

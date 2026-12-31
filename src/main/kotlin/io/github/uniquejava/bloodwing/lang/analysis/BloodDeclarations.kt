@@ -12,6 +12,8 @@ internal data class BloodSymbol(
     val fallible: Boolean = false,
     val effects: String = "",
     val owner: String? = null,
+    // A built-in signature can display T even when the result only guarantees an unknown element.
+    val inferredResult: String? = null,
 ) {
     val type get() = declaredType.removePrefix("view ")
 }

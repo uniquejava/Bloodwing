@@ -85,6 +85,38 @@ class BloodParameterInfoTest : BasePlatformTestCase() {
             "-> Option<Map<str, Vec<u64>>> needs { Prices } fails { Bad }", info(full = true))
     }
 
+    fun testGenericMethodRespectsEscapedNamesAndForwardedEffects() {
+        shop("""
+            struct Parcel<r#fn> { item: r#fn }
+            fn Parcel.transform<E>(p: Parcel<E>, callback: || -> E fails E) -> E fails E {}
+        """.trimIndent(), "fn inspect(p: Parcel<str>) { p.transform(<caret>); p.item.trim() }")
+        assertEquals("transform(«callback: || -> str fails E») -> str fails E", info(full = true))
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf("trim()") + 5)
+        assertEquals("trim() -> str", info(full = true))
+    }
+
+    fun testGenericMethodMatchesNestedReceiverArgumentsConsistently() {
+        shop("""
+            struct Parcel<Item> { item: Item }
+            fn Parcel.lookup<Value>(p: Parcel<Map<str, Vec<Value>>>, fallback: Value) -> Option<Value> {}
+            fn Parcel.same<Value>(p: Parcel<Map<Value, Value>>, fallback: Value) -> Value {}
+        """.trimIndent(), "fn inspect(p: Parcel<Map<str, Vec<u64>>>) { p.lookup(<caret>); p.same() }")
+        assertEquals("lookup(«fallback: u64») -> Option<u64>", info(full = true))
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf("same()") + 5)
+        assertNull(info())
+    }
+
+    fun testGenericFunctionKeepsBuiltinParameterNamesAndConcreteFieldTypes() {
+        shop("""
+            struct Product { sku: str }
+            struct Envelope { product: Product }
+            fn Product.add(p: Product, qty: u64) {}
+        """.trimIndent(), "fn f<Product>(v: Vec<Product>, e: Envelope) { v.push(<caret>); e.product.add() }")
+        assertEquals("«move x: Product»", info())
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf("add()") + 4)
+        assertEquals("«qty: u64»", info())
+    }
+
     fun testFullSignatureOfUnopenedAssociatedFunction() {
         shop("""
             pub struct Line { sku: str }

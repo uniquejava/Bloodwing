@@ -5,12 +5,8 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration.Kind
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
 import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 import io.github.uniquejava.bloodwing.lang.std.BloodMembers
+import io.github.uniquejava.bloodwing.lang.std.substituteTypes
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
-
-private val typeName = Regex("""(?<![.#])\b\w+\b(?!\.)""")
-
-internal fun String.substituteTypes(bindings: Map<String, String>) =
-    if (bindings.isEmpty()) this else typeName.replace(this) { bindings[it.value] ?: it.value }
 
 /** Resolve only unique declarations in one namespace, independently of source order. */
 internal class BloodNamespace(declarations: List<BloodDeclaration>) {
@@ -57,8 +53,9 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
         val methods = members[path].orEmpty().filter {
             it.kind == Kind.ASSOCIATED && it.parameters.firstOrNull()?.type?.substringBefore('<') == path
         }
-        val parameters = types[path]?.typeParameters.orEmpty()
+        val parameters = types[path]?.takeIf { it.kind == Kind.STRUCT }?.typeParameters.orEmpty()
         if (parameters.isEmpty()) {
+            if (path in fields && type != path) return emptyList()
             val values = fields[path] ?: BloodMembers.instanceMethods(path, type)
             return values + methods.filter { it.typeParameters.isEmpty() }.map { it.call(skipReceiver = true) }
         }
@@ -78,25 +75,43 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
             val elements = BloodMembers.tupleElements(type)
             return elements.isNotEmpty() && elements.all { knownArgument(it, depth + 1) }
         }
+        if (type.startsWith('[') && type.endsWith(']')) {
+            val element = type.substring(1, type.lastIndex).replace(arrayLength, "")
+            return knownArgument(element, depth + 1)
+        }
         val name = type.substringBefore('<')
-        val arity = if (name in top) types[name]?.typeParameters?.size else
-            BloodMembers.containerParameters[name.removePrefix("std.")]?.size
-        if (arity == null || arity == 0) return arity == 0 && type == name
         val arguments = BloodMembers.typeArguments(type)
+        val arity = when {
+            name in top -> types[name]?.typeParameters?.size ?: return false
+            name == "buf" || name == "Box" || name == "std.Box" -> 1
+            name == "simd" -> return arguments.size == 2 && arguments[0] in BloodWords.SCALARS &&
+                arguments[0] != "str" && arguments[1].toIntOrNull() in 1..64
+            else -> BloodMembers.containerParameters[name.removePrefix("std.")]?.size ?: return false
+        }
+        if (arity == 0) return type == name
         return arguments.size == arity && arguments.all { knownArgument(it, depth + 1) }
     }
 
     // A method declares its own names. Match them in receiver order, not declaration order.
     private fun BloodDeclaration.instanceCall(arguments: List<String>): BloodSymbol? {
         val receiver = BloodMembers.typeArguments(parameters.first().type)
-        if (receiver.size != arguments.size) return null
         val bindings = mutableMapOf<String, String>()
-        for ((pattern, actual) in receiver.zip(arguments)) {
-            if (typeParameters.any { it.name == pattern }) {
-                if (bindings.getOrPut(pattern) { actual } != actual) return null
-            } else if (pattern != actual) return null
+        fun match(patterns: List<String>, actuals: List<String>): Boolean {
+            if (patterns.size != actuals.size) return false
+            for ((pattern, actual) in patterns.zip(actuals)) {
+                val name = pattern.removePrefix("r#")
+                if (typeParameters.any { it.name == name }) {
+                    if (bindings.getOrPut(name) { actual } != actual) return false
+                } else if (pattern.startsWith('(')) {
+                    if (!match(BloodMembers.tupleElements(pattern), BloodMembers.tupleElements(actual))) return false
+                } else if ('<' in pattern) {
+                    if (pattern.substringBefore('<') != actual.substringBefore('<')) return false
+                    if (!match(BloodMembers.typeArguments(pattern), BloodMembers.typeArguments(actual))) return false
+                } else if (pattern != actual) return false
+            }
+            return true
         }
-        if (bindings.size != typeParameters.size) return null
+        if (!match(receiver, arguments) || bindings.size != typeParameters.size) return null
         return copy(
             parameters = parameters.map { it.specialize(bindings) },
             declaredType = declaredType.substituteTypes(bindings),
@@ -107,6 +122,7 @@ internal class BloodNamespace(declarations: List<BloodDeclaration>) {
         copy(declaredType = declaredType.substituteTypes(bindings))
 
     companion object {
+        private val arrayLength = Regex("""; [0-9_]+$""")
         private val typeKinds = setOf(Kind.STRUCT, Kind.ENUM, Kind.TYPE)
     }
 }

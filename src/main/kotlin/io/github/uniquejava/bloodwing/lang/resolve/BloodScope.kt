@@ -8,6 +8,7 @@ import io.github.uniquejava.bloodwing.lang.analysis.argumentCount
 import io.github.uniquejava.bloodwing.lang.analysis.typeArgumentsBefore
 import io.github.uniquejava.bloodwing.lang.std.BloodMembers
 import io.github.uniquejava.bloodwing.lang.std.BloodStd
+import io.github.uniquejava.bloodwing.lang.std.substituteTypes
 import io.github.uniquejava.bloodwing.lang.syntax.BloodWords
 
 internal val unresolvedTypeParameter = Regex("""\b[TKVE_]\b""")
@@ -22,7 +23,6 @@ internal class BloodScope(
 ) {
     private val patterns = PatternScopes(file)
     private val scopes = mutableListOf(mutableMapOf<String, BloodSymbol>())
-    private val typeParameters = mutableMapOf<Int, Map<String, String>>()
     private val membersByType = mutableMapOf<String, List<BloodSymbol>>()
     private val resolved = mutableMapOf<String, BloodNamespace>()
     private var section = ""
@@ -40,6 +40,16 @@ internal class BloodScope(
     fun scanBindings(emit: ((Int, String) -> Unit)? = null) {
         // Delay shadowing until the statement ends at the same nesting depth as the binding.
         val pending = mutableMapOf<Int, Collection<BloodSymbol>>()
+        val genericFunctions = mutableMapOf<Int, BloodDeclaration>()
+        // Only annotations written in this body see its type parameters. Returned types belong to the callee.
+        fun localType(type: String): String {
+            if (genericFunctions.isEmpty()) return type
+            val owner = type.substringBefore('<')
+            if (owner.removePrefix("std.") in BloodMembers.containerParameters && owner !in namespace.types) return type
+            return genericFunctions.values.fold(type) { value, function ->
+                value.substituteTypes(function.typeParameters.associate { it.name to "_" })
+            }
+        }
         var depth = 0
         // Only the inlay pass needs bindings from earlier namespace sections.
         val from = if (emit == null) file.sections.keys.lastOrNull { it < caretWord } ?: 0 else 0
@@ -55,7 +65,7 @@ internal class BloodScope(
             file.sections[i]?.let {
                 section = it
                 membersByType.clear()
-                typeParameters.clear()
+                genericFunctions.clear()
                 scopes.clear()
                 scopes.add(mutableMapOf())
                 pending.clear()
@@ -75,10 +85,13 @@ internal class BloodScope(
                 }
                 "{" -> {
                     val function = file.functionBodies[i]
-                    val scope = function?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
                     if (function != null && function.typeParameters.isNotEmpty()) {
-                        // A function's type parameters shadow even concrete types with the same names.
-                        typeParameters[scopes.size] = function.typeParameters.associate { it.name to "_" }
+                        genericFunctions[scopes.size] = function
+                    }
+                    val scope = mutableMapOf<String, BloodSymbol>()
+                    for (parameter in function?.parameters.orEmpty()) {
+                        scope[parameter.name] = if (genericFunctions.isEmpty()) parameter
+                            else parameter.copy(declaredType = localType(parameter.declaredType))
                     }
                     patterns.enterBody(i, scope)
                     matchSubjectType(i)?.let { patterns.match(i, it, namespace) }
@@ -94,7 +107,7 @@ internal class BloodScope(
                 }
                 "}" -> if (scopes.size > 1) {
                     scopes.removeLast()
-                    typeParameters.remove(scopes.size)
+                    genericFunctions.remove(scopes.size)
                 }
                 "let", "const" -> if (i + 1 < caretWord) {
                     if (word(i) == "const" && scopes.size == 1 && word(i + 2) == ":") continue
@@ -104,17 +117,21 @@ internal class BloodScope(
                     }
                     val name = word(i + 1)
                     val type = when (word(i + 2)) {
-                        ":" -> file.typeAt(i + 3)
+                        ":" -> localType(file.typeAt(i + 3))
                         "=" -> inferredType(i + 3)
                         else -> ""
                     }
                     pending[depth] = listOf(BloodSymbol(name, type))
-                    if (emit != null && word(i + 2) == "=" && type.isNotEmpty() && !unresolvedTypeParameter.containsMatchIn(type)) {
+                    if (emit != null && word(i + 2) == "=" && type.isNotEmpty() && !hasUnknownType(type)) {
                         file.bindingEnds[i + 1]?.let { emit(it, type) }
                     }
                 }
             }
         }
+    }
+
+    private fun hasUnknownType(type: String) = unresolvedTypeParameter.findAll(type).any {
+        it.value == "_" || it.value !in namespace.types
     }
 
     // Walk back over complete calls to find the root and each subsequent field or method.
@@ -178,7 +195,7 @@ internal class BloodScope(
             if (word(root - 1) in listOf(".", "fn") || binding(owner) != null) return null
             val constructor = namespace.constructors(owner).singleOrNull { it.name == name } ?: return null
             val types = if (methodTypes != null) file.typeText(methodTypes, open) else file.typeText(root + 1, dot)
-            return constructor.copy(owner = owner, declaredType = owner + types)
+            return constructor.copy(owner = owner, declaredType = owner + types, inferredResult = null)
         }
         if (word(open - 2) == ".") return members(open - 3, null).singleOrNull { it.name == name && it.args != null }
         return if (binding(name) == null) namespace.globals[name] else null
@@ -214,10 +231,7 @@ internal class BloodScope(
         return candidates
     }
 
-    private fun instanceMembers(type: String): List<BloodSymbol> {
-        val receiver = typeParameters.values.fold(type) { text, parameters -> text.substituteTypes(parameters) }
-        return membersByType.getOrPut(receiver) { namespace.instanceMembers(receiver) }
-    }
+    private fun instanceMembers(type: String) = membersByType.getOrPut(type) { namespace.instanceMembers(type) }
 
     private fun memberType(candidates: List<BloodSymbol>, at: Int): String? {
         val called = word(at + 1) == "("
@@ -234,7 +248,7 @@ internal class BloodScope(
             if (fallible && !propagated) return null
             if (!fallible && propagated) return BloodMembers.successType(type)
         }
-        return type
+        return inferredResult ?: type
     }
 
     private fun elementIndexClose(open: Int): Int {

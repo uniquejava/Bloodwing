@@ -45,6 +45,14 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         return items
     }
 
+    private fun after(fragment: String): List<String> {
+        val editor = myFixture.editor
+        val offset = editor.document.text.indexOf(fragment)
+        assertTrue(fragment, offset >= 0)
+        editor.caretModel.moveToOffset(offset + fragment.length)
+        return names()
+    }
+
     fun testTypeFromUnopenedSource() {
         myFixture.addFileToProject("package.blood", """Package { name: "shop" }""")
         myFixture.addFileToProject("src/shop.blood", "namespace shop\npub struct Line { pub sku: str }")
@@ -207,11 +215,6 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
             }
         """.trimIndent()
         open(caller)
-        fun after(fragment: String): List<String> {
-            val editor = myFixture.editor
-            editor.caretModel.moveToOffset(editor.document.text.indexOf(fragment) + fragment.length)
-            return names()
-        }
         fun verifyLine() {
             checkHints(caller.replace("let item", "let item«Line»"))
             assertEquals(setOf("sku", "qty"), after("item.").toSet())
@@ -539,12 +542,6 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         val path = "src/shop_tests.blood"
         val text = root.resolve(path).readText()
         myFixture.configureFromExistingVirtualFile(myFixture.addFileToProject(path, text).virtualFile)
-        fun after(fragment: String): List<String> {
-            val offset = text.indexOf(fragment)
-            assertTrue(fragment, offset >= 0)
-            myFixture.editor.caretModel.moveToOffset(offset + fragment.length)
-            return names()
-        }
         assertEquals(setOf("sku", "qty", "status", "total"), after("assert cart[0].").toSet())
         assertEquals(setOf("sku", "qty", "status", "total"), after("assert p.item.").toSet())
         assertContainsElements(after("assert q.item."), "trim", "len")

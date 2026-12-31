@@ -81,8 +81,8 @@ test "complete a cart across files" {
     // With full signatures on, expect replace(move next: Line) -> Line.
     let p: Parcel<Line> = Parcel { item: Line { sku: "tea" } }
     let old = p.replace(Line { sku: "mug" })
-    // Compare the dots after p.item and q.item. Only p offers sku, qty, status and total().
-    // Both old and item have Line hints. The string in q offers trim().
+    // Retype each dot. Expect sku, qty, status and total() after p.item, and trim() after q.item.
+    // Both old and item have Line hints.
     assert p.item.qty == 1
     let item = p.item
     assert old.sku == "tea"

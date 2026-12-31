@@ -3,8 +3,16 @@ package io.github.uniquejava.bloodwing.lang.std
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
 import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 
+// Match a forwarded effect as a unit so its E is never mistaken for a type parameter.
+private val typeName = Regex("""(?<![.#])\b(?:fails E|(?:r#)?\w+)\b(?![.#])""")
+private val placeholders = mapOf("T" to "_", "K" to "_", "V" to "_", "E" to "_")
+
+internal fun String.substituteTypes(bindings: Map<String, String>) =
+    if (bindings.isEmpty()) this else typeName.replace(this) { bindings[it.value.removePrefix("r#")] ?: it.value }
+
 internal fun call(name: String, type: String = "", vararg args: String, effects: String = "") =
-    BloodSymbol(name, type, args.toList(), effects = effects)
+    BloodSymbol(name, type, args.toList(), effects = effects,
+        inferredResult = type.substituteTypes(placeholders).takeUnless { it == type })
 
 // Common signatures from Blood 0.0.26 (blood map --sig). No server or project execution needed.
 internal object BloodMembers {
@@ -38,7 +46,6 @@ internal object BloodMembers {
         "Result" to listOf(call("is_ok", "bool"), call("is_err", "bool"), call("ok", "Option<T>"), call("err", "Option<E>")),
     )
 
-    private val placeholder = Regex("""\b[TKVE]\b""")
     val containerParameters = mapOf(
         "Vec" to listOf("T"), "Set" to listOf("T"), "Option" to listOf("T"),
         "Map" to listOf("K", "V"), "Result" to listOf("T", "E"),
@@ -50,8 +57,14 @@ internal object BloodMembers {
         val arguments = typeArguments(type)
         if (arguments.size != parameters.size) return methods
         val known = parameters.zip(arguments).filter { it.second.isNotBlank() && it.second != "_" }.toMap()
-        fun specialize(text: String) = placeholder.replace(text) { known[it.value] ?: it.value }
-        return methods.map { it.copy(declaredType = specialize(it.declaredType), args = it.args?.map(::specialize)) }
+        val inferred = placeholders + known
+        return methods.map { method ->
+            method.copy(
+                declaredType = method.declaredType.substituteTypes(known),
+                args = method.args?.map { it.substituteTypes(known) },
+                inferredResult = method.inferredResult?.let { method.declaredType.substituteTypes(inferred) },
+            )
+        }
     }
 
     fun variants(type: String): List<BloodVariant> {

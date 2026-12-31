@@ -25,6 +25,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
     val stringEnds = mutableMapOf<Int, Int>()
     val unfinishedArguments = mutableSetOf<Int>()
     val lineSeparators = mutableMapOf<Int, Int>()
+    private val breaksAfterAngle = mutableSetOf<Int>()
     val effectBraces = mutableSetOf<Int>()
     val patternTests = mutableSetOf<Int>()
     val callOpens = mutableSetOf<Int>()
@@ -53,10 +54,12 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         while (true) {
             val kind = lexer.tokenType ?: break
             ProgressManager.checkCanceled()
-            if (kind == TokenType.WHITE_SPACE && canEndValue) {
+            if (kind == TokenType.WHITE_SPACE && (canEndValue || words.lastOrNull() == ">")) {
                 val newline = lexer.tokenText.indexOf('\n')
                 if (newline >= 0) {
-                    lineSeparators.putIfAbsent(words.size, lexer.tokenStart + newline)
+                    // A closing angle can end a type argument, but a comparison operator can't end a statement.
+                    if (canEndValue) lineSeparators.putIfAbsent(words.size, lexer.tokenStart + newline)
+                    else breaksAfterAngle.add(words.size)
                 }
             } else if (kind != TokenType.WHITE_SPACE && !BloodTokenTypes.COMMENTS.contains(kind)) {
                 starts.add(lexer.tokenStart)
@@ -226,7 +229,8 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     val declaration = OutlineItem(namespace, item, path(i + 1, last), starts[i], starts[last])
                     sourceItems.add(declaration)
                     if (kind == Kind.TYPE && last != i + 1) continue
-                    val generic = kind == Kind.STRUCT && word(last + 1) == "<"
+                    // An enum used as a structure argument also needs its arity checked.
+                    val generic = kind != Kind.TYPE && word(last + 1) == "<"
                     val open = if (generic) typeArgumentsEnd(last + 1, allowBounds = true) else last + 1
                     val parameters = if (generic) typeParameters(last + 1, open) else emptyList()
                     val fields = if (kind == Kind.STRUCT && word(open) == "{") {
@@ -329,8 +333,9 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         val parameters = mutableListOf<BloodTypeParameter>()
         var i = open + 1
         while (i < end - 1) {
-            val name = word(i++)
-            if (name in BloodWords.RESERVED || !(name.first().isLetter() || name.startsWith('_')) ||
+            val token = word(i++)
+            val name = token.removePrefix("r#")
+            if (token in BloodWords.RESERVED || !(name.first().isLetter() || name.startsWith('_')) ||
                 parameters.any { it.name == name }
             ) return null
             val bounds = if (word(i) == ":") {
@@ -345,7 +350,7 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             } else ""
             parameters.add(BloodTypeParameter(name, bounds))
             if (word(i) == "=") i = declaredTypeEnd(i + 1).takeIf { it > i + 1 } ?: return null
-            if (word(i) == ",") i++ else if (i != end - 1 && i !in lineSeparators) return null
+            if (word(i) == ",") i++ else if (i != end - 1 && !typeLineBreak(i)) return null
         }
         return parameters.takeIf { it.isNotEmpty() && i == end - 1 }
     }
@@ -616,14 +621,22 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return i
     }
 
-    fun typeText(from: Int, end: Int) =
-        if (from >= end) "" else words.subList(from, end).joinToString("") {
-            when (it) {
-                ",", ";", "view", "mut", "move", "dyn" -> "$it "
+    private fun typeLineBreak(i: Int) = i in lineSeparators || i in breaksAfterAngle
+
+    fun typeText(from: Int, end: Int) = buildString {
+        for (i in from until end) {
+            val token = word(i)
+            if (token == "," && word(i + 1) == ">") continue
+            if (i > from && typeLineBreak(i) && word(i - 1) !in listOf(",", "(", "[", ";") &&
+                (token.first().isLetter() || token in listOf("_", "(", "["))
+            ) append(", ")
+            append(when (token) {
+                ",", ";", "view", "mut", "move", "dyn" -> "$token "
                 "->" -> " -> "
-                else -> it
-            }
+                else -> token
+            })
         }
+    }
 
     // Commas in Map<K, V>.new() or Map.new<K, V>() do not separate fields or arguments.
     fun expressionTypeEnd(i: Int): Int {
