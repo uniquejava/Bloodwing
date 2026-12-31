@@ -4,6 +4,8 @@ Write changes under **Unreleased** as you make them. Run `./gradlew patchChangel
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
 ### Added
 
 - Run a single named Blood test from the green triangle beside `test` in a package source. Use the Run window to see the result, stop the test or rerun it.
@@ -81,3 +83,10 @@ Write changes under **Unreleased** as you make them. Run `./gradlew patchChangel
 - Comment toggling, brace matching, auto-closing quotes, indentation and code folding
 - *New | Blood File* action
 - Errors, hover information and navigation through `blood lsp`
+
+[Unreleased]: https://github.com/uniquejava/Bloodwing/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/uniquejava/Bloodwing/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/uniquejava/Bloodwing/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/uniquejava/Bloodwing/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/uniquejava/Bloodwing/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/uniquejava/Bloodwing/commits/v0.1.0
