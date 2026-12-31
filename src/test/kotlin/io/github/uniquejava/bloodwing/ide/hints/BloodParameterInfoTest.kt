@@ -65,6 +65,26 @@ class BloodParameterInfoTest : BasePlatformTestCase() {
         assertEquals("«n: u64»", info())
     }
 
+    fun testGenericMethodFromUnopenedStructureUsesReceiverArgument() {
+        shop("""
+            pub struct Line { sku: str }
+            pub struct Parcel<Contents> { item: Contents }
+            pub fn Parcel.replace<Element: std.Storable>(mut p: Parcel<Element>, move next: Element) -> Element {}
+        """.trimIndent(), "fn f(p: Parcel<Line>) { p.replace(<caret>) }")
+        assertEquals("«move next: Line»", info())
+        assertEquals("replace(«move next: Line») -> Line", info(full = true))
+    }
+
+    fun testGenericMethodBindsInReceiverOrderAndOnlyReplacesTypeNames() {
+        shop("""
+            struct Pair<Left, Right> { first: Left, second: Right }
+            fn Pair.update<New: Show + Convert<str, u64>, Key>(mut pair: Pair<Key, New>,
+                move New: New, key: Key, other: NewEntry, tag: other.New) -> Option<New> needs { Prices } fails { Bad } {}
+        """.trimIndent(), "fn f(p: Pair<(str, u64), Map<str, Vec<u64>>>) { p.update(x, <caret>) }")
+        assertEquals("update(move New: Map<str, Vec<u64>>, «key: (str, u64)», other: NewEntry, tag: other.New) " +
+            "-> Option<Map<str, Vec<u64>>> needs { Prices } fails { Bad }", info(full = true))
+    }
+
     fun testFullSignatureOfUnopenedAssociatedFunction() {
         shop("""
             pub struct Line { sku: str }

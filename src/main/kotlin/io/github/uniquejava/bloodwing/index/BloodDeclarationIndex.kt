@@ -20,6 +20,7 @@ import io.github.uniquejava.bloodwing.lang.analysis.BloodAnalysis
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration
 import io.github.uniquejava.bloodwing.lang.analysis.BloodDeclaration.Kind
 import io.github.uniquejava.bloodwing.lang.analysis.BloodSymbol
+import io.github.uniquejava.bloodwing.lang.analysis.BloodTypeParameter
 import io.github.uniquejava.bloodwing.lang.analysis.BloodVariant
 import io.github.uniquejava.bloodwing.lang.analysis.entryName
 import io.github.uniquejava.bloodwing.lang.analysis.mainDeclarations
@@ -35,7 +36,7 @@ private const val ENTRIES = "<main>"
 /** The index owns file identity. A move or manifest edit must never require re-lexing siblings. */
 internal class BloodDeclarationIndex : FileBasedIndexExtension<String, List<BloodDeclaration>>() {
     override fun getName() = NAME
-    override fun getVersion() = 11
+    override fun getVersion() = 12
     override fun dependsOnFileContent() = true
     override fun getInputFilter() = DefaultFileTypeSpecificInputFilter(BloodFileType.INSTANCE)
     override fun getKeyDescriptor() = EnumeratorStringDescriptor.INSTANCE
@@ -63,6 +64,10 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
             IOUtil.writeUTF(out, d.owner.orEmpty())
             IOUtil.writeUTF(out, d.declaredType)
             IOUtil.writeUTF(out, d.effects)
+            DataInputOutputUtil.writeSeq(out, d.typeParameters) {
+                IOUtil.writeUTF(out, it.name)
+                IOUtil.writeUTF(out, it.bounds)
+            }
             when (d.kind) {
                 Kind.ENUM -> DataInputOutputUtil.writeSeq(out, d.variants) {
                     IOUtil.writeUTF(out, it.name)
@@ -99,8 +104,11 @@ private object Declarations : DataExternalizer<List<BloodDeclaration>> {
         val owner = IOUtil.readUTF(input).ifEmpty { null }
         val type = IOUtil.readUTF(input)
         val effects = IOUtil.readUTF(input)
+        val typeParameters = DataInputOutputUtil.readSeq(input) {
+            BloodTypeParameter(IOUtil.readUTF(input), IOUtil.readUTF(input))
+        }
         val declaration = BloodDeclaration("", offset, namespace, kind, name, isPrivate, owner, type,
-            fallible = fallible, effects = effects)
+            fallible = fallible, effects = effects, typeParameters = typeParameters)
         when (kind) {
             Kind.ENUM -> declaration.copy(variants = DataInputOutputUtil.readSeq(input) {
                 BloodVariant(IOUtil.readUTF(input), readSymbols(input))

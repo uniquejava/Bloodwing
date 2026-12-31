@@ -23,6 +23,12 @@ pub struct Line {
 
 pub struct TooMany { pub qty: u64 }
 
+pub struct Parcel<Contents> { pub item: Contents }
+
+pub fn Parcel.replace<T: std.Storable>(mut p: Parcel<T>, move next: T) -> T {
+    std.mem.replace(mut p.item, next)
+}
+
 pub fn Line.new(move sku: str, qty: u64) -> Line fails { TooMany } {
     if qty > MAX_QTY { fail TooMany { qty } }
     Line { sku, qty }

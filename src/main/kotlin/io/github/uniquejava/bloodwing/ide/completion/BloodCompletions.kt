@@ -36,7 +36,6 @@ internal data class Suggestion(
     val snippet: Snippet? = null,
 )
 
-private val containerArity = mapOf("Vec" to 1, "Set" to 1, "Option" to 1, "Map" to 2, "Result" to 2)
 private val outputs = listOf(
     Suggestion("sout", snippet = Output.LINE),
     Suggestion("soutn", snippet = Output.TEXT),
@@ -96,7 +95,7 @@ internal class BloodCompletions(
             ).map { Suggestion(it) }
         }
         if (expectsType()) {
-            val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + containerArity.keys
+            val builtins = BloodWords.SCALARS + BloodWords.GENERIC_PRIMITIVES + BloodMembers.containerParameters.keys
             return types.values.map { it.suggestion() } + (builtins - types.keys).map { Suggestion(it) }
         }
         declarationModifiers(open, previous)?.let { return it }
@@ -312,7 +311,7 @@ internal class BloodCompletions(
         if (word(i) != ":") return false
         if (i in file.declarationColons || startsVariableName(i - 1)) return true
         if (word(i - 1) == ")") return startsPattern(file.enclosingDelimiter(i - 1))
-        // Generic structs aren't indexed for field lookup, but their fields still declare types.
+        // An unfinished structure can already contain a field annotation.
         val open = file.enclosingDelimiter(i)
         return (word(open) == "(" && word(open - 1) == "loop") || declarationKeyword(open) == "struct"
     }
@@ -320,7 +319,7 @@ internal class BloodCompletions(
     private fun acceptsTypeArgument(i: Int, argument: Int): Boolean {
         val name = word(i)
         if (startsAnnotation(i - 1) || file.expressionTypeEnd(i + 1) >= caret) return true
-        if ((containerArity[name] ?: 0) < argument) return false
+        if (BloodMembers.containerParameters[name].orEmpty().size < argument) return false
         if (word(i - 1) == ".") return word(i - 2) == "std" && scope.binding("std") == null
         return scope.binding(name) == null && name !in scope.namespace.globals
     }

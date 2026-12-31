@@ -12,6 +12,7 @@ Write changes under **Unreleased** as you make them. Run `./gradlew patchChangel
 - Type `.` to complete custom enum variants in field values, typed locals, returns and patterns. In `match`, completion skips variants already covered by simple unguarded arms.
 - Complete pattern-bound locals in conditions, match arms and after `let … else`, including inside `$name` and `${name}`. Known payload types also drive member completion, type hints and Parameter Info.
 - Find declarations and named tests in **Structure** or **Navigate → File Structure** without a language server. Reopened namespaces share one branch, with fields and methods under their types.
+- Use explicit type arguments in completion, local type hints and Parameter Info across files. For `p: Parcel<Line>`, both `p.item` and `p.replace(...)` have type `Line`.
 
 ### Changed
 

@@ -22,6 +22,7 @@ internal class BloodScope(
 ) {
     private val patterns = PatternScopes(file)
     private val scopes = mutableListOf(mutableMapOf<String, BloodSymbol>())
+    private val typeParameters = mutableMapOf<Int, Map<String, String>>()
     private val membersByType = mutableMapOf<String, List<BloodSymbol>>()
     private val resolved = mutableMapOf<String, BloodNamespace>()
     private var section = ""
@@ -54,6 +55,7 @@ internal class BloodScope(
             file.sections[i]?.let {
                 section = it
                 membersByType.clear()
+                typeParameters.clear()
                 scopes.clear()
                 scopes.add(mutableMapOf())
                 pending.clear()
@@ -72,7 +74,12 @@ internal class BloodScope(
                     if (word(colon) == ":") initializerType = file.typeAt(colon + 1)
                 }
                 "{" -> {
-                    val scope = file.functionBodies[i]?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
+                    val function = file.functionBodies[i]
+                    val scope = function?.parameters.orEmpty().associateByTo(mutableMapOf()) { it.name }
+                    if (function != null && function.typeParameters.isNotEmpty()) {
+                        // A function's type parameters shadow even concrete types with the same names.
+                        typeParameters[scopes.size] = function.typeParameters.associate { it.name to "_" }
+                    }
                     patterns.enterBody(i, scope)
                     matchSubjectType(i)?.let { patterns.match(i, it, namespace) }
                     // for element in [mut] collection {
@@ -85,7 +92,10 @@ internal class BloodScope(
                     }
                     scopes.add(scope)
                 }
-                "}" -> if (scopes.size > 1) scopes.removeLast()
+                "}" -> if (scopes.size > 1) {
+                    scopes.removeLast()
+                    typeParameters.remove(scopes.size)
+                }
                 "let", "const" -> if (i + 1 < caretWord) {
                     if (word(i) == "const" && scopes.size == 1 && word(i + 2) == ":") continue
                     if (word(i) == "let" && word(i + 2) !in listOf(":", "=")) {
@@ -204,7 +214,10 @@ internal class BloodScope(
         return candidates
     }
 
-    private fun instanceMembers(type: String) = membersByType.getOrPut(type) { namespace.instanceMembers(type) }
+    private fun instanceMembers(type: String): List<BloodSymbol> {
+        val receiver = typeParameters.values.fold(type) { text, parameters -> text.substituteTypes(parameters) }
+        return membersByType.getOrPut(receiver) { namespace.instanceMembers(receiver) }
+    }
 
     private fun memberType(candidates: List<BloodSymbol>, at: Int): String? {
         val called = word(at + 1) == "("

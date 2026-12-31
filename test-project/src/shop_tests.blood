@@ -76,4 +76,17 @@ test "complete a cart across files" {
         assert unit_price(first) == 450
         assert cart[1].total() == 2_400
     }
+
+    // Retype the dot after p and choose replace. Parameter Info highlights move next: Line.
+    // With full signatures on, expect replace(move next: Line) -> Line.
+    let p: Parcel<Line> = Parcel { item: Line { sku: "tea" } }
+    let old = p.replace(Line { sku: "mug" })
+    // Compare the dots after p.item and q.item. Only p offers sku, qty, status and total().
+    // Both old and item have Line hints. The string in q offers trim().
+    assert p.item.qty == 1
+    let item = p.item
+    assert old.sku == "tea"
+    assert item.sku == "mug"
+    let q: Parcel<str> = Parcel { item: " hi " }
+    assert q.item.trim() == "hi"
 }

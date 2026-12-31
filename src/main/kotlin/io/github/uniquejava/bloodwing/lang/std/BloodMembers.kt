@@ -39,15 +39,14 @@ internal object BloodMembers {
     )
 
     private val placeholder = Regex("""\b[TKVE]\b""")
+    val containerParameters = mapOf(
+        "Vec" to listOf("T"), "Set" to listOf("T"), "Option" to listOf("T"),
+        "Map" to listOf("K", "V"), "Result" to listOf("T", "E"),
+    )
 
     fun instanceMethods(owner: String, type: String): List<BloodSymbol> {
         val methods = instances[owner] ?: return emptyList()
-        val parameters = when (owner) {
-            "Vec", "Set", "Option" -> listOf("T")
-            "Map" -> listOf("K", "V")
-            "Result" -> listOf("T", "E")
-            else -> return methods
-        }
+        val parameters = containerParameters[owner] ?: return methods
         val arguments = typeArguments(type)
         if (arguments.size != parameters.size) return methods
         val known = parameters.zip(arguments).filter { it.second.isNotBlank() && it.second != "_" }.toMap()
@@ -78,7 +77,7 @@ internal object BloodMembers {
     }
 
     // Split only the receiver's arguments. Nested Map keys or values can contain commas too.
-    private fun typeArguments(type: String): List<String> {
+    fun typeArguments(type: String): List<String> {
         val start = type.indexOf('<') + 1
         if (start == 0 || !type.endsWith('>')) return emptyList()
         return splitTypes(type, start)

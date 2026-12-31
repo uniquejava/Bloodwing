@@ -16,6 +16,8 @@ internal data class BloodSymbol(
     val type get() = declaredType.removePrefix("view ")
 }
 
+internal data class BloodTypeParameter(val name: String, val bounds: String)
+
 internal data class BloodVariant(val name: String, val fields: List<BloodSymbol>) {
     // The compiler numbers positional fields from zero. A single named field accepts both forms.
     val positional get() = fields.firstOrNull()?.name == "0"
@@ -37,6 +39,7 @@ internal data class BloodDeclaration(
     val variants: List<BloodVariant> = emptyList(),
     val fallible: Boolean = false,
     val effects: String = "",
+    val typeParameters: List<BloodTypeParameter> = emptyList(),
 ) {
     val type get() = declaredType.removePrefix("view ")
 

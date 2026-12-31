@@ -226,17 +226,17 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
                     val declaration = OutlineItem(namespace, item, path(i + 1, last), starts[i], starts[last])
                     sourceItems.add(declaration)
                     if (kind == Kind.TYPE && last != i + 1) continue
-                    val open = if (kind == Kind.STRUCT && word(last + 1) == "<") {
-                        typeArgumentsEnd(last + 1, allowBounds = true)
-                    } else last + 1
+                    val generic = kind == Kind.STRUCT && word(last + 1) == "<"
+                    val open = if (generic) typeArgumentsEnd(last + 1, allowBounds = true) else last + 1
+                    val parameters = if (generic) typeParameters(last + 1, open) else emptyList()
                     val fields = if (kind == Kind.STRUCT && word(open) == "{") {
                         owners[open] = declaration
-                        // Generic and qualified structures have source fields but no resolved fields for completion.
-                        bindings(open + 1, fieldOwner = declaration, resolve = open == i + 2)
+                        bindings(open + 1, fullTypes = generic, fieldOwner = declaration,
+                            resolve = last == i + 1 && parameters != null)
                     } else emptyList()
                     val variants = if (kind == Kind.ENUM && word(i + 2) == "{") variants(i + 3) else emptyList()
                     add(BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate,
-                        fields = fields, variants = variants))
+                        fields = fields, variants = variants, typeParameters = parameters.orEmpty()))
                 }
                 "fn" -> {
                     val owner = owners[bodies.lastOrNull()]?.takeUnless { it.kind == Item.STRUCT }
@@ -323,6 +323,33 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
         return null
     }
 
+    // A bound can have its own type arguments, including commas. Defaults don't supply explicit arguments.
+    private fun typeParameters(open: Int, end: Int): List<BloodTypeParameter>? {
+        if (word(end - 1) != ">") return null
+        val parameters = mutableListOf<BloodTypeParameter>()
+        var i = open + 1
+        while (i < end - 1) {
+            val name = word(i++)
+            if (name in BloodWords.RESERVED || !(name.first().isLetter() || name.startsWith('_')) ||
+                parameters.any { it.name == name }
+            ) return null
+            val bounds = if (word(i) == ":") {
+                val start = ++i
+                do {
+                    if (word(i) == "?") i++
+                    i = declaredTypeEnd(i).takeIf { it > i } ?: return null
+                    if (word(i) != "+") break
+                    i++
+                } while (i < end - 1)
+                typeText(start, i)
+            } else ""
+            parameters.add(BloodTypeParameter(name, bounds))
+            if (word(i) == "=") i = declaredTypeEnd(i + 1).takeIf { it > i + 1 } ?: return null
+            if (word(i) == ",") i++ else if (i != end - 1 && i !in lineSeparators) return null
+        }
+        return parameters.takeIf { it.isNotEmpty() && i == end - 1 }
+    }
+
     private fun readFunction(
         i: Int,
         namespace: String,
@@ -386,11 +413,12 @@ internal class BloodAnalysis(source: CharSequence, private val origin: String) {
             }
             signatures.add(++j)
         }
+        val parameters = if (generic) typeParameters(nameIndex + 1, open) else emptyList()
         val function = BloodDeclaration(origin, starts[i], namespace, kind, name, isPrivate, receiver, type, args,
-            fallible = fallible, effects = effects.joinToString(" "))
+            fallible = fallible, effects = effects.joinToString(" "), typeParameters = parameters.orEmpty())
         if (word(j) == "{") functionBodies[j] = function
-        // The body has a known signature, but call sites still need generic substitution.
-        return if (generic) null else function
+        // Only instance calls can supply explicit type arguments through their receiver.
+        return function.takeIf { !generic || (kind == Kind.ASSOCIATED && parameters != null) }
     }
 
     private fun effectRow(open: Int, close: Int) = buildString {

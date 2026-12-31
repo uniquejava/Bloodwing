@@ -174,6 +174,66 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
         assertEmpty(names())
     }
 
+    fun testGenericMethodCompletionAndChainsUseTheExplicitReceiver() {
+        shop(lines + "\n" + """
+            pub struct Parcel<Contents> { item: Contents }
+            pub fn Parcel.replace<U: std.Storable>(mut p: Parcel<U>, move next: U) -> U {}
+            priv fn Parcel.hidden<U>(p: Parcel<U>) -> U {}
+        """.trimIndent())
+        val header = "fn f(p: Parcel<Line>, q: Parcel<str>, line: Line) { "
+        open(header + "p.<caret>(line) }")
+        assertEquals(setOf("item", "replace"), names().toSet())
+        choose("replace", "(move next: Line)", "Line")
+        myFixture.checkResult("namespace shop\n" + header + "p.replace(<caret>line) }")
+        open(header + "p.replace(line).<caret> }", "chain.blood")
+        assertEquals(setOf("sku", "qty", "status", "total"), names().toSet())
+        open(header + "q.<caret> }", "string.blood")
+        choose("replace", "(move next: str)", "str")
+        open(header + "p.replace().<caret> }", "missing.blood")
+        assertEmpty(names())
+    }
+
+    fun testGenericFieldsFollowUnsavedEditsUndoAndIndexAvailability() {
+        val manifest = myFixture.addFileToProject("package.blood", """Package { name: "shop" }""")
+        val original = "namespace shop\nstruct Pair<First, Second> { item: First }"
+        val model = myFixture.addFileToProject("src/pair.blood", original)
+        val caller = """
+            struct Line { sku: str, qty: u64 }
+            struct Local<Value> { value: Value }
+            fn f(pair: Pair<Line, str>, local: Local<str>) {
+                let item = pair.item
+                item.sku
+                local.value.trim()
+            }
+        """.trimIndent()
+        open(caller)
+        fun after(fragment: String): List<String> {
+            val editor = myFixture.editor
+            editor.caretModel.moveToOffset(editor.document.text.indexOf(fragment) + fragment.length)
+            return names()
+        }
+        fun verifyLine() {
+            checkHints(caller.replace("let item", "let item«Line»"))
+            assertEquals(setOf("sku", "qty"), after("item.").toSet())
+        }
+        verifyLine()
+        DumbModeTestUtils.runInDumbModeSynchronously(project) {
+            assertEmpty(after("item."))
+            assertContainsElements(after("local.value."), "trim", "len")
+        }
+        verifyLine()
+        val editor = FileEditorManager.getInstance(project).openFile(model.virtualFile, false).first()
+        replace(model, original.replace("item: First", "item: Second"))
+        checkHints(caller.replace("let item", "let item«str»"))
+        assertContainsElements(after("item."), "trim", "len")
+        UndoManager.getInstance(project).undo(editor)
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
+        verifyLine()
+        replace(manifest, """Package { name: "shop", unloaded: ["src/pair.blood"] }""")
+        assertEmpty(after("item."))
+        checkHints(caller)
+    }
+
     fun testExplicitSignaturesAndCallInsertion() {
         shop(lines)
         open("fn f() { Line.<caret>(\"tea\", 2)? }")
@@ -486,6 +546,9 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
             return names()
         }
         assertEquals(setOf("sku", "qty", "status", "total"), after("assert cart[0].").toSet())
+        assertEquals(setOf("sku", "qty", "status", "total"), after("assert p.item.").toSet())
+        assertContainsElements(after("assert q.item."), "trim", "len")
+        assertEquals(setOf("item", "replace"), after("let old = p.").toSet())
         assertEquals(setOf("Open", "Paid"), after("status: .").toSet())
         assertEquals(listOf("Paid"), after(".Open => \"open\"\n        ."))
         assertEquals(listOf("cents"), after("let price = Prices."))
@@ -500,6 +563,8 @@ class BloodPackageCompletionTest : DeclarativeInlayHintsProviderTestCase() {
             .replace("let mug =", "let mug«Line» =")
             .replace("let first =", "let first«Line» =")
             .replace("let label =", "let label«str» =")
+            .replace("let old =", "let old«Line» =")
+            .replace("let item =", "let item«Line» =")
         checkHints(expected)
     }
 

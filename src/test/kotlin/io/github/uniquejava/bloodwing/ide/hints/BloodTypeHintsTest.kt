@@ -27,6 +27,49 @@ class BloodTypeHintsTest : DeclarativeInlayHintsProviderTestCase() {
         fn again(line: Line) { let qty«u64» = line.qty }
     """)
 
+    fun testGenericFieldsFollowEachReceiverAndNamespace() = checkHints("""
+        namespace shop
+        struct Line { sku: str }
+        struct Parcel<Contents> { item: Contents }
+        fn inspect(p: Parcel<Line>, q: Parcel<str>) {
+            let item«Line» = p.item
+            let label«str» = q.item.trim()
+            let sku«str» = p.item.sku
+        }
+        namespace shop.invoice
+        struct Line { sku: u64 }
+        struct Parcel<Contents> { item: Option<Contents> }
+        fn inspect(p: Parcel<Line>) { let item«Option<Line>» = p.item }
+    """)
+
+    fun testGenericFieldsAndCallsRequireKnownArguments() = checkHints("""
+        struct Parcel<Contents> { item: Contents }
+        fn Parcel.replace<Value>(mut p: Parcel<Value>, move next: Value) -> Value {}
+        struct Line { sku: str }
+        struct Line { amount: u64 }
+        fn inspect<Value>(bare: Parcel, extra: Parcel<str, u64>, hole: Parcel<_>, missing: Parcel<Missing>,
+                           ambiguous: Parcel<Line>, generic: Parcel<Value>, nested: Parcel<Map<str, Missing>>) {
+            let a = bare.item
+            let b = extra.item
+            let c = hole.replace("tea")
+            let d = missing.item
+            let e = ambiguous.replace("tea")
+            let f = generic.item
+            let g = nested.item
+        }
+    """)
+
+    fun testGenericFunctionParameterDoesNotResolveToSameNamedStructure() = checkHints("""
+        struct Parcel<Contents> { item: Contents }
+        struct Product { sku: str }
+        fn before(p: Parcel<Product>) { let a«Product» = p.item }
+        fn inspect<Product>(p: Parcel<Product>) {
+            let b = p.item
+            let c = p.item.sku
+        }
+        fn after(p: Parcel<Product>) { let d«Product» = p.item }
+    """)
+
     fun testServiceResultAndShadowing() = checkHints("""
         namespace shop
         priv fn cents(count: u64) -> str {}
